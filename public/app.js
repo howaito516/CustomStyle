@@ -1919,6 +1919,18 @@ function renderShortcuts() {
   }
 }
 $('#shortcuts-open').onclick = () => { renderShortcuts(); $('#shortcut-dialog').showModal(); };
+$('#client-reset').onclick = async () => {
+  if (!confirm('クライアントの設定を初期化しますか？ 列配置、配色、背景画像、ショートカットなどが初期値に戻ります。ログイン状態やサーバー上の投稿は変更されません。')) return;
+  const button = $('#client-reset'); button.disabled = true;
+  try {
+    await imageStore('readwrite',store => store.clear());
+    for (const key of ['friends-desk-settings','friends-desk-shortcuts','friends-desk-recent-reactions']) localStorage.removeItem(key);
+    location.reload();
+  } catch {
+    $('#settings-message').textContent = '設定を初期化できませんでした。ブラウザーの保存設定を確認してください。';
+    button.disabled = false;
+  }
+};
 $('#shortcut-close').onclick = () => $('#shortcut-dialog').close();
 $('#shortcuts-enabled').onchange = e => { shortcutsEnabled = e.target.checked; saveShortcuts(); };
 $('#shortcut-reset').onclick = () => { shortcuts = {...shortcutDefaults}; shortcutsEnabled = true; saveShortcuts(); renderShortcuts(); };
