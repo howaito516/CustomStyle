@@ -755,11 +755,10 @@ function profileView(account,localId) {
   if (authenticated && localId) {
     const controls = el('div','profile-actions'); info.append(controls);
     if (localId === ownAccountId) {
-      const edit = el('button','outline','プロフィールを編集');
-      edit.onclick = () => openProfileEditor(account); controls.append(edit);
+      const edit = el('a','outline','サーバーでプロフィールを編集');
+      edit.href = 'https://my.best-friends.chat/settings'; edit.target = '_blank'; edit.rel = 'noopener noreferrer'; controls.append(edit);
     } else {
       let relationship = {}, revision = 0;
-      const note = el('button','profile-note','メモを追加'); note.type = 'button';
       const render = rel => {
         relationship = rel || relationship;
         const r = relationship; controls.replaceChildren();
@@ -777,7 +776,6 @@ function profileView(account,localId) {
         const menu = el('button','outline','⋯'); menu.title = 'プロフィールメニュー';
         menu.setAttribute('aria-label',menu.title); menu.onclick = () => profileActionMenu(menu,account,localId,r,change);
         controls.append(follow,bell,menu);
-        note.textContent = r.note ? 'メモ　'+r.note : 'メモを追加';
       };
       async function change(path,method,data = {}) {
         revision++;
@@ -786,12 +784,7 @@ function profileView(account,localId) {
           render(result?.id ? result : relationship);
         } catch(e) { notice(e.message); }
       }
-      note.onclick = async () => {
-        const value = prompt('自分だけに表示されるメモ',relationship.note || '');
-        if (value !== null) await change('note','PUT',{note:value});
-      };
       render({});
-      info.append(note);
       const initialRevision = revision;
       (async () => {
         try {
@@ -881,39 +874,6 @@ function profileActionMenu(button,account,id,rel,change) {
   activePostMenu = {button,menu}; button.setAttribute('aria-expanded','true');
   menu.querySelector('button')?.focus();
 }
-async function openProfileEditor(account) {
-  try { account = await api('/api/v1/accounts/verify_credentials'); } catch(e) { return notice(e.message); }
-  $('#edit-display-name').value = account.display_name || '';
-  $('#edit-note').value = account.source?.note ?? new DOMParser().parseFromString(account.note || '','text/html').body.textContent;
-  $('#edit-avatar').value = ''; $('#edit-header').value = '';
-  $('#edit-locked').checked = !!account.locked; $('#edit-bot').checked = !!account.bot;
-  const fields = $('#edit-fields'); fields.replaceChildren();
-  for (let i = 0; i < 4; i++) {
-    const row = el('div','profile-field-edit'), name = el('input'), value = el('input');
-    name.placeholder = '項目名 '+(i+1); value.placeholder = '内容';
-    name.maxLength = value.maxLength = 255;
-    name.value = account.source?.fields?.[i]?.name || ''; value.value = account.source?.fields?.[i]?.value || '';
-    row.append(name,value); fields.append(row);
-  }
-  $('#edit-profile').showModal();
-}
-$('#profile-edit-close').onclick = () => $('#edit-profile').close();
-$('#profile-edit-form').onsubmit = async e => {
-  e.preventDefault();
-  try {
-    const fields = [...$('#edit-fields').querySelectorAll('.profile-field-edit')].map(row => {
-      const [name,value] = row.querySelectorAll('input'); return {name:name.value,value:value.value};
-    }).filter(f => f.name || f.value);
-    const images = {};
-    for (const [selector,key] of [['#edit-avatar','avatar_media_id'],['#edit-header','header_media_id']]) {
-      const file = $(selector).files[0]; if (!file) continue;
-      const image = await uploadDraftImage({file,description:'',id:null}); images[key] = image.id;
-    }
-    const account = await api('/api/v1/accounts/update_credentials',{display_name:$('#edit-display-name').value,
-      note:$('#edit-note').value,fields,locked:$('#edit-locked').checked,bot:$('#edit-bot').checked,...images},'PATCH');
-    $('#edit-profile').close(); closeProfile(); showProfile(account); notice();
-  } catch(err) { notice(err.message); }
-};
 async function reportAccount(id) {
   const category = prompt('通報理由を入力してください（スパム: spam、違反: violation、その他: other）','other');
   if (!category) return;
