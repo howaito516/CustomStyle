@@ -1,5 +1,7 @@
 # CustomStyle
 
+現在のバージョンは 0.1.0 です。
+
 my.best-friends.chat 用のPC向けWebクライアントです。サーバー実装 mycroblog の API を使用します。ローカル起動とHTTPSでのWebホスティングに対応します。
 
 ## Web公開
