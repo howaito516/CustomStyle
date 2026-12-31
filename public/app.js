@@ -1389,7 +1389,7 @@ $('#submit').onclick = async () => {
     setupPanels(); await load();
   } catch (e) { notice(e.message); } finally { $('#submit').disabled = false; postingMedia = false; }
 };
-const defaults = {unlisted:'#29233c',private:'#202e40',direct:'#392739'};
+const defaults = {unlisted:'#803e80',private:'#34346d',direct:'#5a5a2a'};
 const palettes = [
   {name:'紫・藍・黄',transparency:30,colors:{unlisted:'#803e80',private:'#34346d',direct:'#5a5a2a'}},
   {name:'深い森',colors:{unlisted:'#18574f',private:'#455a21',direct:'#793c1d'}},
@@ -1405,7 +1405,7 @@ const themes = [
   {id:'day',name:'青空',swatches:['#e8f0f5','#f8fbff','#d8e6f0']},
   {id:'sand',name:'砂浜',swatches:['#f3eadb','#fff8ed','#e8dac5']}
 ];
-let prefs = {colors:{...defaults},transparency:0,backgroundDarkness:40,columnDarkness:[0,0,0,0,0],panels:['local'],heights:[100],extraColumns:[],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:false,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'auto',
+let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',
   servers:defaultServers.map(s => ({...s})),serverPresetVersion:2};
 function validServerHost(host) {
   return host.length <= 253 && host.includes('.') && host.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s)) &&
