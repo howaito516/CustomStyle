@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CustomStyle</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+  <main>
+    <div id="notice" role="status"></div>
+    <section class="composer">
+      <div class="compose-head">
+        <strong>新しい投稿</strong>
+        <div class="compose-controls">
+          <button id="cancel-edit" class="outline" hidden>編集をキャンセル</button>
+          <button id="submit">ログイン</button>
+          <button id="settings-open" class="outline">設定</button>
+        </div>
+      </div>
+      <div id="cw-row" hidden><input id="cw-text" maxlength="500" placeholder="警告文記入欄" aria-label="警告文記入欄"></div>
+      <textarea id="draft" placeholder="いま、何を考えていますか？" aria-label="投稿内容"></textarea>
+      <div id="reply-preview" hidden></div>
+      <div id="quote-preview" hidden></div>
+      <div id="attachment-preview" hidden aria-label="添付画像"></div>
+      <div id="emoji-preview" hidden aria-label="投稿プレビュー"></div>
+      <div class="compose-foot">
+        <label class="file-label">添付 <input id="attachment-file" type="file" accept="image/*,video/*" multiple hidden></label>
+        <label id="nsfw-setting" class="nsfw-setting" hidden><input id="media-sensitive" type="checkbox"> NSFW</label>
+        <button id="draft-cw" class="outline" title="閲覧注意を設定">CW</button>
+        <button id="draft-emoji" class="outline" title="絵文字を挿入">☺</button>
+        <select id="visibility" aria-label="公開範囲"><option value="public">公開</option><option value="local">ローカル限定</option><option value="unlisted">未収載</option><option value="private">フォロワー限定</option><option value="direct">DM</option></select>
+        <label class="shortcut-setting"><input id="ctrl-enter" type="checkbox"> Ctrl+Enter で投稿</label>
+        <span id="count">0</span>
+      </div>
+    </section>
+    <div id="workspace" class="timeline-columns">
+    <div id="timelines" class="timelines vertical timeline-stack" data-column="0">
+      <section class="timeline-panel" id="primary-panel">
+        <div class="timeline-head"><button id="timeline-title" class="timeline-select" title="タイムラインの選択・配置">ローカルタイムライン ▾</button><button id="primary-server-settings" class="outline timeline-server-settings" hidden>設定</button><span id="updated"></span></div>
+        <div id="feed"></div>
+        <button id="more" class="outline" hidden>さらに読み込む</button>
+      </section>
+    </div>
+    </div>
+  </main>
+  <aside class="right">
+    <div class="panel"><div class="eyebrow">ACCOUNT</div><h2>アカウント</h2><div id="account-detail">ログインすると投稿やリアクションが使えます。</div><button id="login">mycroblog でログイン</button></div>
+    <div class="panel"><div class="eyebrow">QUICK GUIDE</div><h2>使い方</h2><p>ローカルの投稿を閲覧できます。ログイン後はお気に入りやブーストも利用できます。</p></div>
+  </aside>
+  <dialog id="settings">
+    <div class="dialog-head"><h2>設定</h2><div class="dialog-head-actions">
+      <a class="outline settings-user-link" href="https://my.best-friends.chat/settings" target="_blank" rel="noopener noreferrer">ユーザ設定</a>
+      <button id="settings-close" class="outline">閉じる</button>
+    </div></div>
+    <div class="settings-tabs" role="tablist" aria-label="設定の分類">
+      <button role="tab" id="tab-layout" aria-controls="settings-layout" aria-selected="true">列設定</button>
+      <button role="tab" id="tab-appearance" aria-controls="settings-appearance" aria-selected="false" tabindex="-1">配色・背景</button>
+      <button role="tab" id="tab-servers" aria-controls="settings-servers" aria-selected="false" tabindex="-1">サーバ</button>
+      <button role="tab" id="tab-other" aria-controls="settings-other" aria-selected="false" tabindex="-1">その他</button>
+      <button role="tab" id="tab-about" aria-controls="settings-about" aria-selected="false" tabindex="-1">説明</button>
+    </div>
+    <section id="settings-layout" role="tabpanel" aria-labelledby="tab-layout">
+    <h3><label for="column-count">タイムラインの列数</label></h3>
+    <select id="column-count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+    <h3><label for="profile-column">プロフィールの表示列</label></h3>
+    <select id="profile-column"></select>
+    <h3><label for="composer-position">投稿欄の位置</label></h3>
+    <select id="composer-position"><option value="top">1列目の上</option><option value="bottom">1列目の下</option></select>
+    <details class="timeline-options-fold">
+      <summary>タイムラインの選択肢</summary>
+      <p>タイムラインの選択画面に表示する項目を選んでください。</p>
+      <div id="available-settings"></div>
+    </details>
+    <details class="timeline-options-fold">
+      <summary>列ごとの背景画像</summary>
+      <p>画面全体の背景とは別に、列ごとに画像を設定できます。</p>
+      <div id="column-background-settings"></div>
+    </details>
+    <h3>投稿の背景色</h3>
+    <p>公開範囲ごとの色を指定できます。このブラウザーの表示に適用されます。</p>
+    <div id="palette-presets" aria-label="配色プリセット"></div>
+    <label class="opacity-setting" for="post-transparency">投稿背景の透明度 <output id="transparency-value" for="post-transparency">0%</output></label>
+    <input id="post-transparency" type="range" min="0" max="100" step="10" value="0">
+    <div id="color-settings"></div>
+    <button id="color-reset" class="outline">色を初期化</button>
+    </section>
+    <section id="settings-appearance" role="tabpanel" aria-labelledby="tab-appearance" hidden>
+    <h3>画面の配色</h3>
+    <p>タイムラインの見出し、投稿欄、メニューなどの配色を選びます。</p>
+    <div id="theme-presets" aria-label="画面配色プリセット"></div>
+    <h3><label for="text-tone">文字色</label></h3>
+    <select id="text-tone">
+      <option value="auto">自動</option><option value="light">明るい文字</option><option value="dark">暗い文字</option>
+    </select>
+    <h3>背景画像</h3>
+    <label class="file-label">画像を選択 <input id="background-file" type="file" accept="image/*"></label>
+    <label class="opacity-setting" for="background-darkness">背景画像の暗さ <output id="background-darkness-value" for="background-darkness">40%</output></label>
+    <input id="background-darkness" type="range" min="0" max="100" step="5" value="40">
+    <button id="background-reset" class="outline">背景を解除</button>
+    </section>
+    <section id="settings-servers" role="tabpanel" aria-labelledby="tab-servers" hidden>
+    <h3>複数サーバーLTL</h3>
+    <p>公開LTLを取得するサーバーを最大50件指定します。1行に「ホスト名 種類」を入力してください。種類は mycroblog または mastodon です。（種類未入力時はmastodonとして扱います）</p>
+    <p>※best-friends.chatは、ログインしないとLTLが取得できないため利用不可</p>
+    <p>※サーバ負荷軽減のため、更新は60秒ごと</p>
+    <textarea id="server-list" aria-label="LTLサーバー一覧" placeholder="my.best-friends.chat mycroblog&#10;example.social mastodon"></textarea>
+    <button id="servers-save" class="outline">サーバー一覧を保存</button>
+    </section>
+    <section id="settings-other" role="tabpanel" aria-labelledby="tab-other" hidden>
+      <h3>操作</h3><button id="shortcuts-open" class="outline">キーボードショートカット</button>
+      <h3>ログイン状態</h3><button id="session-action" class="outline">ログイン</button>
+    </section>
+    <section id="settings-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+      <h3>CustomStyle</h3>
+      <button id="about-open" class="outline">このクライアントについて</button>
+    </section>
+    <div id="settings-message" role="status"></div>
+  </dialog>
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <div class="dialog-head"><h2 id="about-title">このクライアントについて</h2><button id="about-close" class="outline">閉じる</button></div>
+    <div class="about-content">
+      <p>CustomStyle は mycroblog をPCで使いやすくするためのWebクライアントです。主な変更点を紹介します。</p>
+      <h3>タイムラインと列</h3>
+      <ul>
+        <li>最大5列を横に配置し、各列には最大3つのタイムラインを縦に配置できます。順番と高さの比率も変更できます。</li>
+        <li>LTL＋ホームではローカル投稿とホーム内の外部投稿をまとめます。非LTL投稿のみのホームでは未収載・非公開・DMを表示します。</li>
+        <li>複数サーバーLTLでは最大50サーバーの公開投稿を時刻順に表示します。自動更新は60秒ごとです。</li>
+      </ul>
+      <h3>見た目</h3>
+      <ul>
+        <li>画面全体と列ごとに背景画像を指定でき、画像の暗さも調整できます。</li>
+        <li>画面の配色、文字色、公開範囲ごとの投稿背景色と透明度を変更できます。</li>
+      </ul>
+      <h3>投稿と通知</h3>
+      <ul>
+        <li>投稿欄は1列目の上または下に配置できます。CW、画像の貼り付け、代替テキスト、NSFW設定、絵文字に対応します。</li>
+        <li>返信、お気に入り、ブースト、引用、保存、リアクションを投稿から操作できます。</li>
+        <li>お気に入り通知には対象の投稿本文を表示し、通知の経過時間を確認できます。</li>
+      </ul>
+      <h3>プロフィールと操作</h3>
+      <ul>
+        <li>名前やアイコンからプロフィールを開けます。表示列を指定でき、投稿日時から投稿の詳細を開けます。</li>
+        <li>プロフィールからフォローなどの操作ができます。キーボードショートカットは「その他」で変更できます。</li>
+      </ul>
+    </div>
+  </dialog>
+  <dialog id="edit-profile"><div class="dialog-head"><h2>プロフィールを編集</h2><button id="profile-edit-close" class="outline">閉じる</button></div>
+    <form id="profile-edit-form">
+      <label>表示名 <input id="edit-display-name" maxlength="100"></label>
+      <label>自己紹介 <textarea id="edit-note" maxlength="5000"></textarea></label>
+      <label>アイコン <input id="edit-avatar" type="file" accept="image/*"></label>
+      <label>ヘッダー <input id="edit-header" type="file" accept="image/*"></label>
+      <label><input id="edit-locked" type="checkbox"> フォローに承認が必要</label>
+      <label><input id="edit-bot" type="checkbox"> ボット</label>
+      <div id="edit-fields"></div>
+      <button type="submit">保存</button>
+    </form>
+  </dialog>
+  <dialog id="shortcut-dialog"><div class="dialog-head"><h2>キーボードショートカット</h2><button id="shortcut-close" class="outline">閉じる</button></div>
+    <label><input id="shortcuts-enabled" type="checkbox"> ショートカットを有効にする</label>
+    <p>キーを選択して変更できます。入力欄では動作しません。</p><div id="shortcut-keys"></div>
+    <button id="shortcut-reset" class="outline">初期化</button>
+  </dialog>
+  <dialog id="layout-settings">
+    <div class="dialog-head"><h2>タイムラインの選択・配置</h2><button id="layout-close" class="outline">閉じる</button></div>
+    <p>最大3つを選択できます。↑↓で順番を変更できます。</p>
+    <details class="timeline-options-fold" open>
+      <summary>タイムラインの選択肢</summary>
+      <div id="layout-options"></div>
+    </details>
+    <h3>高さの割合</h3>
+    <div id="layout-heights"></div>
+    <button id="layout-reset" class="outline">高さを初期化</button>
+  </dialog>
+  <dialog id="reaction-picker">
+    <div class="reaction-search"><input id="reaction-search" type="search" placeholder="絵文字を検索" aria-label="絵文字を検索"><button id="reaction-close" class="outline" aria-label="閉じる">×</button></div>
+    <div id="reaction-categories"></div>
+    <div id="reaction-options"></div>
+  </dialog>
+  <dialog id="image-viewer" aria-label="画像プレビュー">
+    <button id="image-close" class="outline" aria-label="画像を閉じる">✕</button>
+    <img id="preview-image" alt="">
+  </dialog>
+  <script src="/voice.js" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
