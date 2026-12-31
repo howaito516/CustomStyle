@@ -18,6 +18,13 @@ const expectedHost = new URL(origin).host;
 const cookieName = hosted ? '__Host-friends_session' : 'friends_session';
 const cookieFlags = '; HttpOnly; SameSite=Lax; Path=/' + (hosted ? '; Secure' : '');
 const instance = 'https://my.best-friends.chat';
+// Profile changes and private account notes deliberately require no permission here.
+const oauthScope = [
+  'read:accounts','read:statuses','read:notifications','read:follows',
+  'read:blocks','read:mutes','read:bookmarks','read:favourites','read:events','read:voice','read:finance','read:supporters',
+  'write:statuses','write:favourites','write:bookmarks','write:media','write:follows',
+  'write:blocks','write:mutes','write:reports','write:notifications','write:events','write:voice'
+].join(' ');
 const sessions = new Map();
 const sessionLifetime = 12 * 60 * 60 * 1000;
 function setSessionCookie(res, sid, expired = false) {
@@ -57,8 +64,7 @@ const statusLookupPath = /^\/api\/v1\/statuses\/lookup$/;
 const accountRead = /^\/api\/v1\/(?:accounts\/relationships|accounts\/[a-f0-9-]+\/lists|follow_requests|lists\/[a-f0-9-]+(?:\/accounts)?)$/;
 const accountAction = /^\/api\/v1\/(?:accounts\/[a-f0-9-]+\/(?:follow|mute|block|subscribe)|follow_requests\/[a-f0-9-]+\/(?:accept|reject)|reports|lists)$/;
 const listAction = /^\/api\/v1\/lists\/[a-f0-9-]+(?:\/accounts\/[a-f0-9-]+)?$/;
-const accountUndo = /^\/api\/v1\/accounts\/[a-f0-9-]+\/(?:follow|mute|block|subscribe|note)$/;
-const accountNote = /^\/api\/v1\/accounts\/[a-f0-9-]+\/note$/;
+const accountUndo = /^\/api\/v1\/accounts\/[a-f0-9-]+\/(?:follow|mute|block|subscribe)$/;
 const eventRead = /^\/api\/v1\/events\/[a-f0-9-]+(?:\/board)?$/;
 const voiceAction = /^\/api\/v1\/voice\/rooms\/[a-f0-9-]+\/(?:participation|hand|mic|heartbeat|signals|reactions|speaker|host|participants\/[a-f0-9-]+\/speaking_permission)$/;
 
@@ -108,7 +114,7 @@ async function register() {
       const endpoint = new URL(metadata.registration_endpoint);
       if (endpoint.origin !== instance) throw new Error('認証エンドポイントを確認できませんでした');
       const app = await remote(endpoint.href, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        client_name:'CustomStyle', redirect_uris:[origin + '/callback'], scope:'read write',
+        client_name:'CustomStyle', redirect_uris:[origin + '/callback'], scope:oauthScope,
         grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'
       })});
       if (!app.client_id) throw new Error('アプリ登録に失敗しました');
@@ -215,7 +221,7 @@ const server = http.createServer(async (req,res) => {
       const challenge = createHash('sha256').update(session.verifier).digest('base64url');
       const auth = new URL(instance + '/oauth/authorize');
       auth.search = new URLSearchParams({client_id:app.client_id,redirect_uri:origin + '/callback',response_type:'code',
-        scope:'read write',state:session.state,code_challenge:challenge,code_challenge_method:'S256'});
+        scope:oauthScope,state:session.state,code_challenge:challenge,code_challenge_method:'S256'});
       return json(res,200,{url:auth.href});
     }
     if (url.pathname === '/callback' && req.method === 'GET') {
@@ -251,8 +257,8 @@ const server = http.createServer(async (req,res) => {
     }
     const valid = req.method === 'GET' ? readPaths.test(url.pathname) || searchPath.test(url.pathname) || statusLookupPath.test(url.pathname) || accountRead.test(url.pathname) || eventRead.test(url.pathname) || /^\/api\/v1\/media\/[a-f0-9-]+$/.test(url.pathname) :
       req.method === 'POST' ? writePaths.test(url.pathname) || accountAction.test(url.pathname) || listAction.test(url.pathname) || voiceAction.test(url.pathname) || ['/api/v1/events','/api/v1/voice/rooms'].includes(url.pathname) || /^\/api\/v1\/events\/[a-f0-9-]+\/board$/.test(url.pathname) :
-      req.method === 'PUT' ? reactionPath.test(url.pathname) || editPath.test(url.pathname) || accountNote.test(url.pathname) || /^\/api\/v1\/events\/[a-f0-9-]+\/rsvp$/.test(url.pathname) :
-      req.method === 'PATCH' ? url.pathname === '/api/v1/accounts/update_credentials' || listAction.test(url.pathname) :
+      req.method === 'PUT' ? reactionPath.test(url.pathname) || editPath.test(url.pathname) || /^\/api\/v1\/events\/[a-f0-9-]+\/rsvp$/.test(url.pathname) :
+      req.method === 'PATCH' ? listAction.test(url.pathname) :
       req.method === 'DELETE' && (deletePaths.test(url.pathname) || listAction.test(url.pathname) || accountUndo.test(url.pathname) ||
         /^\/api\/v1\/statuses\/[a-f0-9-]+\/(?:pin|mute)$/.test(url.pathname) ||
         /^\/api\/v1\/voice\/rooms\/[a-f0-9-]+\/(?:participation|hand|speaker|participants\/[a-f0-9-]+\/speaking_permission)$/.test(url.pathname));
