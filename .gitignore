@@ -1,0 +1,9 @@
+runtime/
+following-remote-servers.csv
+following-remote-servers.txt
+.env
+.env.*
+!.env.example
+node_modules/
+*.log
+coverage/
