@@ -580,15 +580,50 @@ $('#draft-emoji').onclick = () => {
   $('#reaction-search').focus();
 };
 $('#attachment-file').onchange = e => {
-  if (postingMedia) return;
   const files = [...e.target.files]; e.target.value = '';
+  addDraftFiles(files);
+};
+function addDraftFiles(files) {
+  if (postingMedia) return;
   for (const file of files) {
     if (!/^(image|video)\//.test(file.type) || file.size > 39*1024*1024) { notice('添付形式またはサイズを確認してください。'); continue; }
     if (draftImages.length >= 4) { notice('添付は4件までです。'); break; }
     draftImages.push({file,url:URL.createObjectURL(file),description:'',id:null});
   }
   renderDraftImages();
-};
+}
+const composerDropZone = $('.composer');
+let fileDragDepth = 0;
+function isFileDrag(event) {
+  return Array.from(event.dataTransfer?.types || []).includes('Files');
+}
+function clearFileDrag() {
+  fileDragDepth = 0;
+  composerDropZone.classList.remove('file-drag-over');
+}
+composerDropZone.addEventListener('dragenter',event => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  fileDragDepth++;
+  if (!postingMedia) composerDropZone.classList.add('file-drag-over');
+});
+composerDropZone.addEventListener('dragover',event => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = postingMedia ? 'none' : 'copy';
+});
+composerDropZone.addEventListener('dragleave',event => {
+  if (!fileDragDepth) return;
+  fileDragDepth--;
+  if (!fileDragDepth) clearFileDrag();
+});
+composerDropZone.addEventListener('drop',event => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  clearFileDrag();
+  addDraftFiles(Array.from(event.dataTransfer.files));
+});
+document.addEventListener('dragend',clearFileDrag);
 function newMixedState() {
   return {sources:['local','home'].map(type => ({type,cursor:null,done:false,items:[]})),seen:new Set()};
 }
@@ -1433,18 +1468,12 @@ $('#draft').addEventListener('paste',e => {
   if (!images.length) return;
   e.preventDefault();
   if (postingMedia) return;
-  const available = 4-draftImages.length;
-  if (images.length > available) notice('画像は4枚まで添付できます。');
-  for (const file of images.slice(0,available)) {
-    if (file.size > 39*1024*1024) { notice('画像が大きすぎます。'); continue; }
-    draftImages.push({file,url:URL.createObjectURL(file),description:'',id:null});
-  }
+  addDraftFiles(images);
   const text = e.clipboardData.getData('text/plain');
   if (text) {
     const draft = $('#draft'); draft.setRangeText(text,draft.selectionStart,draft.selectionEnd,'end');
     draft.dispatchEvent(new Event('input',{bubbles:true}));
   }
-  renderDraftImages();
 });
 async function uploadDraftImage(image) {
   if (!image.id) {
