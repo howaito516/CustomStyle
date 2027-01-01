@@ -1537,7 +1537,7 @@ const themes = [
   {id:'day',name:'青空',swatches:['#e8f0f5','#f8fbff','#d8e6f0']},
   {id:'sand',name:'砂浜',swatches:['#f3eadb','#fff8ed','#e8dac5']}
 ];
-let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],columnWidths:[1,1,1],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',showCw:false,showNsfw:false,combinedRefreshSeconds:60,soundEnabled:true,soundPreset:'chime',soundVolume:50,
+let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],columnWidths:[1,1,1],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',showCw:false,showNsfw:false,combinedRefreshSeconds:60,soundEnabled:true,soundPreset:'onoma',soundVolume:50,soundPresetVersion:1,
   servers:defaultServers.map(s => ({...s})),serverPresetVersion:2};
 function validServerHost(host) {
   return host.length <= 253 && host.includes('.') && host.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s)) &&
@@ -1550,7 +1550,9 @@ try {
   prefs.showCw = saved.showCw === true;
   prefs.showNsfw = saved.showNsfw === true;
   prefs.soundEnabled = saved.soundEnabled !== false;
-  if (['chime','pop','bell','custom'].includes(saved.soundPreset)) prefs.soundPreset = saved.soundPreset;
+  if (['onoma','chime','pop','bell','custom'].includes(saved.soundPreset)) {
+    prefs.soundPreset = !saved.soundPresetVersion && saved.soundPreset === 'chime' ? 'onoma' : saved.soundPreset;
+  }
   if (Number.isInteger(saved.soundVolume) && saved.soundVolume >= 0 && saved.soundVolume <= 100) prefs.soundVolume = saved.soundVolume;
   if ([30,60].includes(saved.combinedRefreshSeconds)) prefs.combinedRefreshSeconds = saved.combinedRefreshSeconds;
   for (const key of Object.keys(defaults)) if (/^#[0-9a-f]{6}$/i.test(saved.colors?.[key])) prefs.colors[key] = saved.colors[key];
@@ -1681,7 +1683,7 @@ function imageStore(mode,operation) {
     };
   });
 }
-let notificationAudioContext, customSound, customSoundBuffer;
+let notificationAudioContext, customSound, customSoundBuffer, onomaSoundBuffer;
 function soundContext() {
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) throw new Error('このブラウザーは音声再生に対応していません。');
@@ -1702,6 +1704,17 @@ async function playNotificationSound(test = false) {
   if (test && context.state !== 'running') await context.resume();
   if (context.state !== 'running') return;
   const volume = prefs.soundVolume/100;
+  if (prefs.soundPreset === 'onoma') {
+    onomaSoundBuffer ||= (async () => {
+      const response = await fetch('/notification-pop.mp3');
+      if (!response.ok) throw new Error('通知音を取得できませんでした。');
+      return context.decodeAudioData(await response.arrayBuffer());
+    })().catch(error => { onomaSoundBuffer = undefined; throw error; });
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = await onomaSoundBuffer; gain.gain.value = volume;
+    source.connect(gain).connect(context.destination); source.start();
+    return;
+  }
   if (prefs.soundPreset === 'custom' && customSound?.blob) {
     customSoundBuffer ||= await context.decodeAudioData(await customSound.blob.arrayBuffer());
     const source = context.createBufferSource(), gain = context.createGain();
@@ -1756,7 +1769,7 @@ $('#notification-sound-remove').onclick = async () => {
   try {
     await imageStore('readwrite',store => store.delete('notification-sound'));
     customSound = customSoundBuffer = undefined;
-    if (prefs.soundPreset === 'custom') prefs.soundPreset = 'chime';
+    if (prefs.soundPreset === 'custom') prefs.soundPreset = 'onoma';
     savePrefs(); renderNotificationSoundSettings(); $('#notification-sound-status').textContent = '音声ファイルを削除しました。';
   } catch { $('#notification-sound-status').textContent = '音声ファイルを削除できませんでした。'; }
 };
@@ -1770,7 +1783,7 @@ renderNotificationSoundSettings();
 const notificationSoundReady = imageStore('readonly',store => store.get('notification-sound')).then(sound => {
   customSound = sound;
 }).catch(() => {}).then(() => {
-  if (prefs.soundPreset === 'custom' && !customSound?.blob) { prefs.soundPreset = 'chime'; savePrefs(); }
+  if (prefs.soundPreset === 'custom' && !customSound?.blob) { prefs.soundPreset = 'onoma'; savePrefs(); }
   renderNotificationSoundSettings();
 });
 let notificationSoundInitialized = false, notificationSoundPolling = false;
