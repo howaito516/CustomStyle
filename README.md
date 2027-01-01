@@ -23,6 +23,8 @@ Renderでは `RENDER_EXTERNAL_URL` を使用します。別のホスティング
 
 ## 起動
 
+使用時は[start.cmdを起動してください.txt](https://github.com/howaito516/CustomStyle/blob/main/start.cmd%E3%82%92%E8%B5%B7%E5%8B%95%E3%81%97%E3%81%A6%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84.txt)を参照してください。
+
 ### 利用者のPCで実行する場合
 
 `start.cmd` は公開ホスティング用の環境変数を無視して、127.0.0.1 のみに接続を限定します。OAuth トークンは利用者のPC上の Node.js プロセスに保持され、API通信もそのPCから接続先へ送信されます。CustomStyle の Render サービスはこの起動方法の認証やAPI通信に参加しません。利用者は実行するソースを確認できます。
