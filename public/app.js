@@ -1247,6 +1247,23 @@ function renderMastodonConnection() {
   include.textContent = prefs.servers.some(s => s.host === 'best-friends.chat' && s.type === 'mastodon')
     ? 'LTL一覧から外す' : 'LTL一覧に追加';
 }
+function renderComposerAccount(account) {
+  const avatar = safeUrl(account.avatar?.large?.url || account.avatar?.small?.url || account.avatar);
+  const image = $('#composer-avatar');
+  if (avatar) image.src = avatar; else image.removeAttribute('src');
+  image.hidden = !avatar;
+  const name = account.display_name || account.username || account.acct;
+  $('#composer-account-name').replaceChildren(emojiText(name,emojiMap(account.emojis)));
+  const url = safeUrl(account.url || account.uri) || 'https://my.best-friends.chat/@'+encodeURIComponent(account.username || account.acct);
+  for (const link of [$('#composer-avatar-link'),$('#composer-profile-link')]) {
+    link.href = url;
+    link.onclick = e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault(); showProfile(account);
+    };
+  }
+  $('#composer-heading').hidden = true; $('#composer-account').hidden = false;
+}
 $('#mastodon-include').onclick = () => {
   const index = prefs.servers.findIndex(s => s.host === 'best-friends.chat');
   if (index >= 0) prefs.servers.splice(index,1);
@@ -1293,6 +1310,7 @@ async function init() {
       try {
         const me = await api('/api/v1/accounts/verify_credentials');
         ownAccountId = me.id;
+        renderComposerAccount(me);
         if (me.domain) localDomain = me.domain.toLowerCase();
         $('#account-detail').textContent = me.display_name+' · @'+me.acct;
       } catch (e) { if (e.status !== 429) notice(e.message); }

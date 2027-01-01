@@ -6,7 +6,11 @@
     <div id="notice" role="status"></div>
     <section class="composer">
       <div class="compose-head">
-        <strong>新しい投稿</strong>
+        <strong id="composer-heading">新しい投稿</strong>
+        <div id="composer-account" class="composer-account" hidden>
+          <a id="composer-avatar-link" class="composer-avatar-link" aria-label="自分のプロフィール"><img id="composer-avatar" alt=""></a>
+          <div class="composer-account-info"><strong id="composer-account-name"></strong><a id="composer-profile-link">プロフィール</a></div>
+        </div>
         <div class="compose-controls">
           <button id="cancel-edit" class="outline" hidden>編集をキャンセル</button>
           <button id="submit">ログイン</button>
