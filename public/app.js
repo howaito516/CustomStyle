@@ -5,12 +5,13 @@ const LTL_FETCH_CONCURRENCY = 8;
 const combinedFetchAt = new WeakMap();
 let combinedServerFilter = '';
 const combinedReloads = new Map();
+const isCombinedTimeline = type => type === 'combined' || type === 'combinedHome';
 const timelineRefreshers = new Map();
 const titles = {
   local:'ローカル',home:'ホーム',homeRestricted:'ホーム（非LTL投稿のみ）',notifications:'通知',dm:'DM',profile:'プロフィール',
   search:'検索',voice:'通話のルーム',events:'イベント',announcements:'お知らせ',
   public:'連合',bookmarks:'ブックマーク',favourites:'お気に入り',lists:'リスト',
-  supporters:'サポーター',finance:'運営資金',mixed:'LTL＋ホーム',combined:'複数サーバーLTL',followRequests:'フォロー申請'
+  supporters:'サポーター',finance:'運営資金',mixed:'LTL＋ホーム',combined:'複数サーバーLTL',combinedHome:'複数サーバLTL+ホーム',followRequests:'フォロー申請'
 };
 const catalogue = {...titles,settings:'設定'};
 const utilityPaths = {
@@ -20,6 +21,7 @@ const utilityPaths = {
 const paths = {local:'/api/v1/timelines/local?limit=30',public:'/api/v1/timelines/federated?limit=30',home:'/api/v1/timelines/home?limit=30',notifications:'/api/v1/notifications?limit=30',bookmarks:'/api/v1/bookmarks?limit=30'};
 let authenticated = false, view = 'local', sequence = 0, cursor, mixedState, localDomain = 'my.best-friends.chat';
 let ownAccountId = null, editingStatus = null, editingMedia = [], editingSensitive = false, redraftMedia = [];
+const retainedMedia = new Map();
 let replyStatus = null, draftEmojiMode = false;
 let profileStatusesSupported = false;
 let mediaUploadSupported = false;
@@ -270,6 +272,8 @@ async function prepareStatusDraft(status,mode) {
   editingSensitive = mode === 'edit' && !!status.sensitive;
   editingMedia = mode === 'edit' ? (status.media_attachments || []).map(m => m.id) : [];
   redraftMedia = mode === 'redraft' ? (status.media_attachments || []).map(m => m.id) : [];
+  retainedMedia.clear();
+  for (const media of status.media_attachments || []) retainedMedia.set(media.id,media);
   renderDraftImages(); $('#media-sensitive').checked = !!status.sensitive && hasSensitiveMedia();
   const warning = source.spoiler_text ?? status.spoiler_text ?? '';
   $('#cw-text').value = warning;
@@ -657,6 +661,7 @@ async function mixedPage(state) {
       const page = await api(paths[source.type]+(source.cursor ? '&cursor='+encodeURIComponent(source.cursor) : ''));
       source.cursor = page.next_cursor; source.done = !source.cursor;
       source.items = (page.items || []).filter(s => source.type === 'local' || isOwnBoostOrQuote(s) ||
+        (ownAccountId && s.account?.id === ownAccountId && s.visibility === 'unlisted') ||
         (s.account?.domain && s.account.domain.toLowerCase() !== localDomain));
     }
   }
@@ -692,10 +697,11 @@ async function restrictedHomePage(next,pollOnly = false) {
   return {items,next_cursor:cursor};
 }
 async function getPage(type, next, state, pollOnly = false) {
-  if (!authenticated && ['home','homeRestricted','mixed','notifications','bookmarks','dm','profile','search','voice','events','announcements','favourites','lists','followRequests','supporters','finance'].includes(type)) throw new Error('ログインしてください。');
+  if (!authenticated && ['home','homeRestricted','mixed','combinedHome','notifications','bookmarks','dm','profile','search','voice','events','announcements','favourites','lists','followRequests','supporters','finance'].includes(type)) throw new Error('ログインしてください。');
   if (type === 'homeRestricted') return restrictedHomePage(next,pollOnly);
   if (type === 'mixed') return mixedPage(state);
   if (type === 'combined') return combinedPage(state,combinedServerFilter);
+  if (type === 'combinedHome') return combinedHomePage(state,combinedServerFilter);
   if (type === 'search') return {items:[]};
   if (type === 'finance') {
     const now = new Date(), from = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-5,1)).toISOString().slice(0,10);
@@ -747,6 +753,37 @@ async function combinedPage(state,filter = '') {
     available.sort((a,b) => Date.parse(b.items[0].created_at)-Date.parse(a.items[0].created_at));
     const item = available[0].items.shift(), key = item._source+':'+item.id;
     if (!group.seen.has(key)) { group.seen.add(key); items.push(item); }
+  }
+  return {items,next_cursor:group.sources.some(s => s.items.length || !s.done) ? 'more' : null,warnings:group.warnings};
+}
+async function combinedHomePage(state,filter = '') {
+  if (!state.combinedHome) state.combinedHome = {
+    sources:[{type:'home',cursor:null,done:false,items:[]},{type:'combined',cursor:null,done:!prefs.servers.length,items:[]}],
+    externalState:{},seen:new Set(),warnings:[]
+  };
+  const group = state.combinedHome;
+  async function fill(source) {
+    if (source.done || source.items.length) return;
+    if (source.type === 'home') {
+      const page = await api(paths.home+(source.cursor ? '&cursor='+encodeURIComponent(source.cursor) : ''));
+      source.items = page.items || []; source.cursor = page.next_cursor; source.done = !source.cursor;
+    } else {
+      const page = await combinedPage(group.externalState,filter);
+      source.items = page.items || []; source.done = !page.next_cursor;
+      group.warnings = page.warnings || [];
+    }
+  }
+  const items = [];
+  while (items.length < 30) {
+    await Promise.all(group.sources.map(fill));
+    const available = group.sources.filter(s => s.items.length);
+    if (!available.length) break;
+    available.sort((a,b) => Date.parse(b.items[0].created_at)-Date.parse(a.items[0].created_at));
+    const item = available[0].items.shift();
+    const keys = [item.uri,item.url, item._source ? item._source+':'+item.id : 'local:'+item.id].filter(Boolean);
+    const duplicate = keys.some(key => group.seen.has(key));
+    for (const key of keys) group.seen.add(key);
+    if (!duplicate) items.push(item);
   }
   return {items,next_cursor:group.sources.some(s => s.items.length || !s.done) ? 'more' : null,warnings:group.warnings};
 }
@@ -1279,7 +1316,7 @@ async function load(append = false) {
   if (!append) { cursor = null; mixedState = newMixedState(); }
   $('#more').hidden = true;
   $('#updated').textContent = '読み込み中…';
-  if (type === 'combined' && !append) combinedFetchAt.set($('#feed'),Date.now());
+  if (isCombinedTimeline(type) && !append) combinedFetchAt.set($('#feed'),Date.now());
   try {
     const page = await getPage(type,append ? cursor : null,mixedState);
     if (ticket !== sequence) return;
@@ -1301,7 +1338,7 @@ async function load(append = false) {
   }
 }
 async function refreshTimelines() {
-  const refreshable = ['local','home','homeRestricted','public','mixed','combined','notifications','bookmarks','favourites','dm'];
+  const refreshable = ['local','home','homeRestricted','public','mixed','combined','combinedHome','notifications','bookmarks','favourites','dm'];
   const tasks = [];
   if (refreshable.includes(view)) tasks.push(load());
   for (const [feed,refresh] of timelineRefreshers) {
@@ -1454,13 +1491,13 @@ function selectPrimary(type) {
   view = type;
   prefs.panels[0] = type; savePrefs();
   $('#timeline-title').textContent = titles[type]+(['local','mixed','home','public'].includes(type) ? 'タイムライン' : '');
-  $('#primary-server-settings').hidden = type !== 'combined';
+  $('#primary-server-settings').hidden = !isCombinedTimeline(type);
   const head = $('#primary-panel .timeline-head');
   if (!head.querySelector('.timeline-top-button')) head.insertBefore(timelineTopButton($('#primary-panel')),head.children[1] || null);
   let filter = head.querySelector('.combined-filter');
   if (!filter) { filter = combinedFilterMenu(); head.insertBefore(filter,$('#updated')); }
-  filter.hidden = type !== 'combined';
-  if (type === 'combined') combinedReloads.set($('#feed'),() => load());
+  filter.hidden = !isCombinedTimeline(type);
+  if (isCombinedTimeline(type)) combinedReloads.set($('#feed'),() => load());
   else combinedReloads.delete($('#feed'));
   $('#updated').hidden = type === 'notifications';
 }
@@ -1472,7 +1509,7 @@ $('#more').onclick = () => load(true);
 $('#draft').oninput = () => $('#count').textContent = Array.from($('#draft').value).length;
 $('#draft').addEventListener('input',previewDraftEmoji);
 $('#cancel-edit').onclick = () => {
-  editingStatus = null; editingMedia = []; $('#cancel-edit').hidden = true; $('#submit').textContent = '投稿';
+  editingStatus = null; editingMedia = []; retainedMedia.clear(); $('#cancel-edit').hidden = true; $('#submit').textContent = '投稿';
   renderDraftImages();
   $('#cw-row').hidden = true; $('#cw-text').value = ''; $('#draft-cw').classList.remove('on');
   $('#draft').value = ''; $('#draft').dispatchEvent(new Event('input',{bubbles:true}));
@@ -1481,10 +1518,27 @@ const draftImages = [];
 let postingMedia = false;
 function hasSensitiveMedia() { return !!(draftImages.length || editingMedia.length || redraftMedia.length); }
 function renderDraftImages() {
-  const preview = $('#attachment-preview'); preview.replaceChildren(); preview.hidden = !draftImages.length;
+  const preview = $('#attachment-preview'); preview.replaceChildren();
+  preview.hidden = !(draftImages.length || editingMedia.length || redraftMedia.length);
   const hasMedia = hasSensitiveMedia();
   $('#nsfw-setting').hidden = !hasMedia;
   if (!hasMedia) $('#media-sensitive').checked = false;
+  for (const [ids,id] of [...editingMedia.map(id => [editingMedia,id]),...redraftMedia.map(id => [redraftMedia,id])]) {
+    const media = retainedMedia.get(id) || {};
+    const item = el('div','attachment-preview-item');
+    const url = safeUrl(media.preview_url || media.url);
+    if (url) {
+      const thumb = el('img'); thumb.src = url; thumb.alt = media.description || '添付メディア'; item.append(thumb);
+    } else item.append(el('span','','添付メディア'));
+    if (media.description) item.append(el('span','attachment-description',media.description));
+    const remove = el('button','outline','削除'); remove.type = 'button';
+    remove.onclick = () => {
+      if (postingMedia) return;
+      const index = ids.indexOf(id); if (index >= 0) ids.splice(index,1);
+      retainedMedia.delete(id); renderDraftImages();
+    };
+    item.append(remove); preview.append(item);
+  }
   for (const image of draftImages) {
     const item = el('div','attachment-preview-item'), thumb = el(image.file.type.startsWith('video/') ? 'video' : 'img');
     thumb.src = image.url; thumb.alt = image.description; if (thumb.tagName === 'VIDEO') thumb.controls = true;
@@ -1551,7 +1605,7 @@ $('#submit').onclick = async () => {
         ...(media.length || redraftMedia.length ? {media:[...redraftMedia.map(id => ({id})),...media]} : {}),
         ...(quotedStatus ? {quoted_status_id:quotedStatus.id} : {})});
     }
-    editingStatus = null; editingMedia = []; redraftMedia = []; clearReply(); $('#cw-row').hidden = true; $('#cw-text').value = '';
+    editingStatus = null; editingMedia = []; redraftMedia = []; retainedMedia.clear(); clearReply(); $('#cw-row').hidden = true; $('#cw-text').value = '';
     $('#draft-cw').classList.remove('on'); $('#cancel-edit').hidden = true; $('#submit').textContent = '投稿';
     $('#draft').value = ''; $('#count').textContent = '0'; previewDraftEmoji(); clearQuote();
     for (const image of draftImages) URL.revokeObjectURL(image.url);
@@ -1579,7 +1633,7 @@ const themes = [
   {id:'day',name:'青空',swatches:['#e8f0f5','#f8fbff','#d8e6f0']},
   {id:'sand',name:'砂浜',swatches:['#f3eadb','#fff8ed','#e8dac5']}
 ];
-let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],columnWidths:[1,1,1],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',showCw:false,showNsfw:false,combinedRefreshSeconds:60,soundEnabled:true,soundPreset:'onoma',soundVolume:50,soundPresetVersion:1,
+let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],columnWidths:[1,1,1],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,combinedHomeAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',showCw:false,showNsfw:false,combinedRefreshSeconds:60,soundEnabled:true,soundPreset:'onoma',soundVolume:50,soundPresetVersion:1,
   servers:defaultServers.map(s => ({...s})),serverPresetVersion:2};
 function validServerHost(host) {
   return host.length <= 253 && host.includes('.') && host.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s)) &&
@@ -1607,6 +1661,7 @@ try {
   if (Array.isArray(saved.available)) {
     const available = [...new Set(saved.available.filter(p => Object.hasOwn(catalogue,p)))];
     if (!saved.homeRestrictedAdded && !available.includes('homeRestricted')) available.push('homeRestricted');
+    if (!saved.combinedHomeAdded && !available.includes('combinedHome')) available.push('combinedHome');
     if (available.some(p => p !== 'settings')) prefs.available = available;
   }
   prefs.ctrlEnter = saved.ctrlEnter === true;
@@ -2149,7 +2204,7 @@ function createExtraPanel(type,column) {
   const head = el('div','timeline-head'), title = el('button','timeline-select',titles[type]);
   title.onclick = () => openLayout(column); title.title = 'タイムラインの選択・配置';
   head.append(title,timelineTopButton(panel));
-  if (type === 'combined') {
+  if (isCombinedTimeline(type)) {
     const settings = el('button','outline timeline-server-settings','設定'); settings.type = 'button';
       settings.onclick = openServerSettings; head.append(settings,combinedFilterMenu());
   }
@@ -2161,7 +2216,7 @@ function createExtraPanel(type,column) {
     const ticket = ++generation;
     if (!append) { next = null; state = newMixedState(); }
     more.hidden = true;
-    if (type === 'combined' && !append) combinedFetchAt.set(feed,Date.now());
+    if (isCombinedTimeline(type) && !append) combinedFetchAt.set(feed,Date.now());
     const loading = feed.children.length ? null : el('div','panel-message','読み込み中…');
     if (loading) feed.append(loading);
     try {
@@ -2183,9 +2238,9 @@ function createExtraPanel(type,column) {
     }
   }
   more.onclick = () => loadPanel(true);
-  if (['local','home','homeRestricted','public','mixed','combined','notifications','bookmarks','favourites','dm'].includes(type))
+  if (['local','home','homeRestricted','public','mixed','combined','combinedHome','notifications','bookmarks','favourites','dm'].includes(type))
     timelineRefreshers.set(feed,() => loadPanel());
-    if (type === 'combined') combinedReloads.set(feed,() => loadPanel());
+    if (isCombinedTimeline(type)) combinedReloads.set(feed,() => loadPanel());
   loadPanel();
   return panel;
 }
@@ -2276,7 +2331,7 @@ $('#servers-save').onclick = () => {
     prefs.servers = servers; savePrefs();
     if (combinedServerFilter && !servers.some(s => s.host === combinedServerFilter)) combinedServerFilter = '';
     $('#settings-message').textContent = 'サーバー一覧を保存しました。';
-    if ([prefs,...prefs.extraColumns].some(c => c.panels.includes('combined'))) { setupPanels(); load(); }
+    if ([prefs,...prefs.extraColumns].some(c => c.panels.some(isCombinedTimeline))) { setupPanels(); load(); }
   } catch(e) { $('#settings-message').textContent = e.message; }
 };
 $('#settings-close').onclick = () => $('#settings').close();
@@ -2296,12 +2351,12 @@ async function autoRefresh() {
   polling = true;
   try {
     await Promise.all([...pollTargets].map(async ([feed,type]) => {
-      if (!['local','home','homeRestricted','public','mixed','combined','notifications','bookmarks','favourites','dm'].includes(type)) return;
+      if (!['local','home','homeRestricted','public','mixed','combined','combinedHome','notifications','bookmarks','favourites','dm'].includes(type)) return;
       const panel = feed.closest('.timeline-panel'), workspace = $('#workspace');
       if (!panel || !workspace) return;
       const bounds = panel.getBoundingClientRect(), area = workspace.getBoundingClientRect();
       if (bounds.right <= area.left || bounds.left >= area.right || bounds.bottom <= 0 || bounds.top >= window.innerHeight) return;
-      if (type === 'combined') {
+      if (isCombinedTimeline(type)) {
         const now = Date.now();
         if (now-(combinedFetchAt.get(feed) ?? 0) < prefs.combinedRefreshSeconds*1000) return;
         combinedFetchAt.set(feed,now);
@@ -2309,7 +2364,7 @@ async function autoRefresh() {
       const requestedFilter = combinedServerFilter;
       try {
         const page = await getPage(type,null,newMixedState(),true);
-        if (type === 'combined' && requestedFilter !== combinedServerFilter) return;
+        if (isCombinedTimeline(type) && requestedFilter !== combinedServerFilter) return;
         if (/API制限|もう一度試してください/.test($('#notice').textContent)) notice();
         if (!feed.isConnected || pollTargets.get(feed) !== type || (feed === $('#feed') && view !== type)) return;
         const keys = new Set([...feed.querySelectorAll(':scope > [data-entry-key]')].map(n => n.dataset.entryKey));
