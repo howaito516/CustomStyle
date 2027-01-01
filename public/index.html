@@ -102,11 +102,16 @@
     <button id="mastodon-connect" class="outline" type="button">ログインしてLTLに追加</button>
     <button id="mastodon-include" class="outline" type="button" hidden></button>
     <span id="mastodon-state" role="status"></span>
-    <p>※サーバ負荷軽減のため、更新は60秒ごと</p>
+    <p>※更新間隔は「その他」から変更できます。</p>
     <textarea id="server-list" aria-label="LTLサーバー一覧" placeholder="my.best-friends.chat mycroblog&#10;example.social mastodon"></textarea>
     <button id="servers-save" class="outline">サーバー一覧を保存</button>
     </section>
     <section id="settings-other" role="tabpanel" aria-labelledby="tab-other" hidden>
+      <h3>投稿の表示</h3>
+      <label><input id="show-cw-default" type="checkbox"> CW の本文を初めから表示する</label>
+      <label><input id="show-nsfw-default" type="checkbox"> NSFW のメディアを初めから表示する</label>
+      <h3>複数サーバーLTL</h3>
+      <label>更新間隔 <select id="combined-refresh-interval"><option value="60">60秒</option><option value="30">30秒</option></select></label>
       <h3>操作</h3><button id="shortcuts-open" class="outline">キーボードショートカット</button>
       <h3>クライアント設定</h3><button id="client-reset" class="outline" type="button">クライアントの設定初期化</button>
       <h3>ログイン状態</h3><button id="session-action" class="outline">ログイン</button>
@@ -128,7 +133,7 @@
       <ul>
         <li>最大5列を横に配置し、各列には最大3つのタイムラインを縦に配置できます。順番と高さの比率も変更できます。</li>
         <li>LTL＋ホームではローカル投稿とホーム内の外部投稿をまとめます。非LTL投稿のみのホームでは未収載・非公開・DMを表示します。</li>
-        <li>複数サーバーLTLでは最大50サーバーの公開投稿を時刻順に表示します。自動更新は60秒ごとです。</li>
+        <li>複数サーバーLTLでは最大50サーバーの公開投稿を時刻順に表示します。自動更新は「その他」で30秒または60秒に設定できます。</li>
       </ul>
       <h3>見た目</h3>
       <ul>

@@ -1,7 +1,6 @@
 const $ = s => document.querySelector(s);
 const MAX_LTL_SERVERS = 50;
 const LTL_FETCH_CONCURRENCY = 8;
-const COMBINED_REFRESH_MS = 60000;
 const combinedFetchAt = new WeakMap();
 const titles = {
   local:'ローカル',home:'ホーム',homeRestricted:'ホーム（非LTL投稿のみ）',notifications:'通知',dm:'DM',profile:'プロフィール',
@@ -336,7 +335,10 @@ function postCard(item) {
   head.append(menu,detail); card.append(head);
   const content = richContent(status.content,status.emojis);
   if (status.sensitive || status.spoiler_text) {
-    const details = el('details'); details.append(el('summary','cw',status.spoiler_text || '閲覧注意'),content); card.append(details);
+    const details = el('details');
+    details.dataset.defaultReveal = status.spoiler_text ? 'cw' : 'nsfw';
+    details.open = status.spoiler_text ? prefs.showCw : prefs.showNsfw;
+    details.append(el('summary','cw',status.spoiler_text || '閲覧注意'),content); card.append(details);
   } else card.append(content);
   const quoted = status.quote?.quoted_status || (status.quote?.account ? status.quote : null);
   if (quoted?.account) {
@@ -348,6 +350,8 @@ function postCard(item) {
   let mediaTarget = card;
   if (status.sensitive && attachments.some(m => safeUrl(m.url || m.preview_url))) {
     const reveal = el('details','sensitive-media');
+    reveal.dataset.defaultReveal = 'nsfw';
+    reveal.open = prefs.showNsfw;
     reveal.append(el('summary','','センシティブなメディアを表示'));
     card.append(reveal); mediaTarget = reveal;
   }
@@ -703,6 +707,8 @@ function notificationCard(item) {
     const status = item.status.boost || item.status;
     if (status.sensitive || status.spoiler_text) {
       const details = el('details','notification-excerpt');
+        details.dataset.defaultReveal = status.spoiler_text ? 'cw' : 'nsfw';
+        details.open = status.spoiler_text ? prefs.showCw : prefs.showNsfw;
       details.append(el('summary','',status.spoiler_text || '閲覧注意'),richContent(status.content,status.emojis)); body.append(details);
     } else {
       const excerpt = richContent(status.content,status.emojis); excerpt.classList.add('notification-excerpt'); body.append(excerpt);
@@ -1424,7 +1430,7 @@ const themes = [
   {id:'day',name:'青空',swatches:['#e8f0f5','#f8fbff','#d8e6f0']},
   {id:'sand',name:'砂浜',swatches:['#f3eadb','#fff8ed','#e8dac5']}
 ];
-let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',
+let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',showCw:false,showNsfw:false,combinedRefreshSeconds:60,
   servers:defaultServers.map(s => ({...s})),serverPresetVersion:2};
 function validServerHost(host) {
   return host.length <= 253 && host.includes('.') && host.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s)) &&
@@ -1432,6 +1438,9 @@ function validServerHost(host) {
 }
 try {
   const saved = JSON.parse(localStorage.getItem('friends-desk-settings') || '{}');
+  prefs.showCw = saved.showCw === true;
+  prefs.showNsfw = saved.showNsfw === true;
+  if ([30,60].includes(saved.combinedRefreshSeconds)) prefs.combinedRefreshSeconds = saved.combinedRefreshSeconds;
   for (const key of Object.keys(defaults)) if (/^#[0-9a-f]{6}$/i.test(saved.colors?.[key])) prefs.colors[key] = saved.colors[key];
   if (Array.isArray(saved.panels) && saved.panels.length >= 1 &&
     new Set(saved.panels).size === saved.panels.length && saved.panels.every(p => Object.hasOwn(titles,p))) {
@@ -1869,6 +1878,18 @@ $('#settings-open').onclick = () => {
   profileColumnOptions();
   $('#settings-message').textContent = ''; availableSettings(); colorSettings(); themeSettings(); columnBackgroundSettings(); $('#settings').showModal();
   $('#server-list').value = prefs.servers.map(s => s.host+' '+s.type).join('\n');
+  $('#show-cw-default').checked = prefs.showCw;
+  $('#show-nsfw-default').checked = prefs.showNsfw;
+  $('#combined-refresh-interval').value = String(prefs.combinedRefreshSeconds);
+};
+function applyDefaultReveal(type,open) {
+  document.querySelectorAll('details[data-default-reveal="'+type+'"]').forEach(details => { details.open = open; });
+}
+$('#show-cw-default').onchange = e => { prefs.showCw = e.target.checked; savePrefs(); applyDefaultReveal('cw',prefs.showCw); };
+$('#show-nsfw-default').onchange = e => { prefs.showNsfw = e.target.checked; savePrefs(); applyDefaultReveal('nsfw',prefs.showNsfw); };
+$('#combined-refresh-interval').onchange = e => {
+  const seconds = Number(e.target.value);
+  if ([30,60].includes(seconds)) { prefs.combinedRefreshSeconds = seconds; savePrefs(); }
 };
 const settingsTabs = [...document.querySelectorAll('.settings-tabs [role="tab"]')];
 function selectSettingsTab(tab) {
@@ -1931,7 +1952,7 @@ async function autoRefresh() {
       if (bounds.right <= area.left || bounds.left >= area.right || bounds.bottom <= 0 || bounds.top >= window.innerHeight) return;
       if (type === 'combined') {
         const now = Date.now();
-        if (now-(combinedFetchAt.get(feed) ?? 0) < COMBINED_REFRESH_MS) return;
+        if (now-(combinedFetchAt.get(feed) ?? 0) < prefs.combinedRefreshSeconds*1000) return;
         combinedFetchAt.set(feed,now);
       }
       try {
