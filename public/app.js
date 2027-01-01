@@ -5,6 +5,7 @@ const LTL_FETCH_CONCURRENCY = 8;
 const combinedFetchAt = new WeakMap();
 let combinedServerFilter = '';
 const combinedReloads = new Map();
+const timelineRefreshers = new Map();
 const titles = {
   local:'ローカル',home:'ホーム',homeRestricted:'ホーム（非LTL投稿のみ）',notifications:'通知',dm:'DM',profile:'プロフィール',
   search:'検索',voice:'通話のルーム',events:'イベント',announcements:'お知らせ',
@@ -231,14 +232,13 @@ function statusAction(id,action,data = {}) {
   return api('/status-action/'+encodeURIComponent(id)+'/'+action,data,'POST');
 }
 async function prepareStatusDraft(status,mode) {
-  if (draftImages.length || $('#draft').value || quotedStatus || editingStatus || redraftMedia.length) {
+  if (mode !== 'redraft' && (draftImages.length || $('#draft').value || quotedStatus || editingStatus || redraftMedia.length)) {
     if (!confirm('現在の下書きを置き換えますか？')) return;
   }
   const source = await statusAction(status.id,'source');
   const text = source.text ?? source.status;
   if (typeof text !== 'string') throw new Error('投稿の編集用テキストを取得できませんでした。');
   if (mode === 'redraft') {
-    if (!confirm('元の投稿を削除して、書き直し用の下書きにしますか？')) return;
     await statusAction(status.id,'delete');
   }
   for (const image of draftImages) URL.revokeObjectURL(image.url);
@@ -256,7 +256,7 @@ async function prepareStatusDraft(status,mode) {
   $('#submit').textContent = editingStatus ? '編集を保存' : '投稿';
   $('#cancel-edit').hidden = !editingStatus;
   $('#draft').dispatchEvent(new Event('input',{bubbles:true})); $('#draft').focus();
-  if (mode === 'redraft') { setupPanels(); await load(); }
+  if (mode === 'redraft') await refreshTimelines();
 }
 function postMenuButton(status,external) {
   const button = el('button','post-menu-button','⋯');
@@ -287,7 +287,7 @@ function postMenuButton(status,external) {
     });
     add('☆',status.bookmarked ? 'ブックマークを解除' : 'ブックマーク',authenticatedAction(async s => {
       const updated = await api('/api/v1/statuses/'+s.id+'/bookmark',{},s.bookmarked ? 'DELETE' : 'POST');
-      status.bookmarked = updated.bookmarked; setupPanels(); await load();
+      status.bookmarked = updated.bookmarked; await refreshTimelines();
     }));
     add('≡','スレッドを表示',authenticatedAction(showThread));
     add('♧',status.muted ? 'スレッドのミュートを解除' : 'スレッドをミュート',authenticatedAction(async s => {
@@ -301,10 +301,9 @@ function postMenuButton(status,external) {
         await statusAction(s.id,unpin ? 'unpin' : 'pin');
         status.pinned = !unpin;
       }));
-      add('▤','削除して書き直す…',authenticatedAction(s => prepareStatusDraft(s,'redraft')));
-      add('♜','削除…',authenticatedAction(async s => {
-        if (!confirm('この投稿を削除しますか？')) return;
-        await statusAction(s.id,'delete'); setupPanels(); await load();
+      add('▤','削除して書き直す',authenticatedAction(s => prepareStatusDraft(s,'redraft')));
+      add('♜','削除',authenticatedAction(async s => {
+        await statusAction(s.id,'delete'); await refreshTimelines();
       }));
     }
     (button.closest('dialog') || document.body).append(menu);
@@ -1260,12 +1259,14 @@ async function load(append = false) {
   try {
     const page = await getPage(type,append ? cursor : null,mixedState);
     if (ticket !== sequence) return;
-    const feed = $('#feed'); if (!append) feed.replaceChildren();
+    const feed = $('#feed'), panel = feed.closest('.timeline-panel'), scrollTop = panel?.scrollTop || 0;
+    if (!append) feed.replaceChildren();
     if (!append) renderSearch(type,feed);
     cursor = page.next_cursor;
     for (const item of page.items || []) {
       feed.append(renderEntry(type,item));
     }
+    if (!append && panel) panel.scrollTop = scrollTop;
     $('#more').hidden = !cursor;
     if (page.warnings?.length) notice('取得できないサーバー　'+page.warnings.join(' / '));
     $('#updated').textContent = new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+' 更新';
@@ -1274,6 +1275,15 @@ async function load(append = false) {
     $('#updated').textContent = ''; notice(e.message);
     $('#more').hidden = !append || !cursor;
   }
+}
+async function refreshTimelines() {
+  const refreshable = ['local','home','homeRestricted','public','mixed','combined','notifications','bookmarks','favourites','dm'];
+  const tasks = [];
+  if (refreshable.includes(view)) tasks.push(load());
+  for (const [feed,refresh] of timelineRefreshers) {
+    if (feed.isConnected) tasks.push(refresh());
+  }
+  await Promise.all(tasks);
 }
 async function login() {
   try { notice('認証ページを準備しています…'); const result = await api('/login',{}); location.href = result.url; }
@@ -1527,7 +1537,7 @@ $('#submit').onclick = async () => {
   finally {
     submitButton.disabled = false; submitButton.removeAttribute('aria-busy'); postingMedia = false;
   }
-  if (posted) { setupPanels(); await load(); }
+  if (posted) await refreshTimelines();
 };
 const defaults = {unlisted:'#803e80',private:'#34346d',direct:'#5a5a2a'};
 const palettes = [
@@ -2125,22 +2135,32 @@ function createExtraPanel(type,column) {
   let next, state, generation = 0;
   async function loadPanel(append = false) {
     const ticket = ++generation;
-    if (!append) { next = null; state = newMixedState(); feed.replaceChildren(); }
+    if (!append) { next = null; state = newMixedState(); }
     more.hidden = true;
     if (type === 'combined' && !append) combinedFetchAt.set(feed,Date.now());
-    const loading = el('div','panel-message','読み込み中…'); feed.append(loading);
+    const loading = feed.children.length ? null : el('div','panel-message','読み込み中…');
+    if (loading) feed.append(loading);
     try {
       const page = await getPage(type,append ? next : null,state);
       if (ticket !== generation) return;
-      loading.remove(); next = page.next_cursor;
+      const scrollTop = panel.scrollTop;
+      if (!append) feed.replaceChildren(); else loading?.remove();
+      next = page.next_cursor;
       if (!append) renderSearch(type,feed);
       for (const item of page.items || []) feed.append(renderEntry(type,item));
       if (page.warnings?.length) feed.append(el('div','panel-message','取得できないサーバー　'+page.warnings.join(' / ')));
       if (!feed.children.length) feed.append(el('div','panel-message','表示する投稿はありません'));
       more.hidden = !next;
-    } catch(e) { if (ticket === generation) loading.textContent = e.message; }
+      if (!append) panel.scrollTop = scrollTop;
+    } catch(e) {
+      if (ticket === generation) {
+        if (loading) loading.textContent = e.message; else notice(e.message);
+      }
+    }
   }
   more.onclick = () => loadPanel(true);
+  if (['local','home','homeRestricted','public','mixed','combined','notifications','bookmarks','favourites','dm'].includes(type))
+    timelineRefreshers.set(feed,() => loadPanel());
     if (type === 'combined') combinedReloads.set(feed,() => loadPanel());
   loadPanel();
   return panel;
@@ -2149,6 +2169,7 @@ function setupPanels() {
   closeProfile();
   const workspace = $('#workspace'), primary = $('#timelines');
   pollTargets.clear();
+  timelineRefreshers.clear();
   combinedReloads.clear();
   workspace.querySelectorAll('.timeline-stack[data-column]:not([data-column="0"])').forEach(c => c.remove());
   primary.querySelectorAll('.extra-panel').forEach(p => p.remove());
