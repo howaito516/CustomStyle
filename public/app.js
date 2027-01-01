@@ -1037,7 +1037,7 @@ function searchForm() {
   return box;
 }
 function utilityCard(type,item) {
-  if (type === 'profile') return accountSummary(item);
+  if (type === 'profile') return profileView(item,item.id);
   if (type === 'followRequests') {
     const card = accountSummary(item.account || item);
     for (const [verb,label] of [['accept','承認'],['reject','拒否']]) {
