@@ -2,6 +2,8 @@ const $ = s => document.querySelector(s);
 const MAX_LTL_SERVERS = 50;
 const LTL_FETCH_CONCURRENCY = 8;
 const combinedFetchAt = new WeakMap();
+let combinedServerFilter = '';
+const combinedReloads = new Map();
 const titles = {
   local:'ローカル',home:'ホーム',homeRestricted:'ホーム（非LTL投稿のみ）',notifications:'通知',dm:'DM',profile:'プロフィール',
   search:'検索',voice:'通話のルーム',events:'イベント',announcements:'お知らせ',
@@ -650,8 +652,10 @@ async function getPage(type, next, state, pollOnly = false) {
 async function combinedPage(state) {
   if (!state.combined) {
     if (!prefs.servers.length) throw new Error('設定でLTLサーバーを指定してください。');
+    const selected = prefs.servers.filter(s => !combinedServerFilter || s.host === combinedServerFilter);
+    if (!selected.length) combinedServerFilter = '';
     state.combined = {
-      sources:prefs.servers.map(s => ({...s,cursor:null,done:false,items:[],cursors:new Set()})),
+      sources:(selected.length ? selected : prefs.servers).map(s => ({...s,cursor:null,done:false,items:[],cursors:new Set()})),
       seen:new Set(),warnings:[]
     };
   }
@@ -1304,6 +1308,44 @@ async function init() {
     loadCustomEmoji();
   } catch (e) { notice(e.message); }
 }
+function renderCombinedFilter(menu) {
+  const summary = menu.querySelector('summary');
+  summary.replaceChildren(document.createTextNode('フィルター'));
+  if (combinedServerFilter) {
+    const selected = el('span','combined-filter-selected',combinedServerFilter);
+    const clear = el('button','combined-filter-clear','×'); clear.type = 'button';
+    clear.setAttribute('aria-label','サーバーフィルターを解除');
+    clear.onclick = e => {
+      e.preventDefault(); e.stopPropagation(); combinedServerFilter = '';
+      document.querySelectorAll('.combined-filter').forEach(other => { other.open = false; renderCombinedFilter(other); });
+      for (const reload of combinedReloads.values()) reload();
+    };
+    summary.append(selected,clear);
+  }
+  const list = menu.querySelector('.combined-filter-list'); list.replaceChildren();
+  for (const [host,label] of [['','すべて'],...prefs.servers.map(s => [s.host,s.host])]) {
+    const button = el('button','outline',label); button.type = 'button';
+    button.setAttribute('aria-pressed',String(combinedServerFilter === host));
+    button.onclick = () => {
+      menu.open = false;
+      if (combinedServerFilter === host) return;
+      combinedServerFilter = host;
+      document.querySelectorAll('.combined-filter').forEach(other => { other.open = false; renderCombinedFilter(other); });
+      for (const reload of combinedReloads.values()) reload();
+    };
+    list.append(button);
+  }
+  if (!prefs.servers.length) list.append(el('span','','サーバーが設定されていません。'));
+}
+function combinedFilterMenu() {
+  const menu = el('details','combined-filter'), summary = el('summary','outline','フィルター');
+  menu.append(summary,el('div','combined-filter-list')); renderCombinedFilter(menu);
+  menu.addEventListener('toggle',() => { if (menu.open) renderCombinedFilter(menu); });
+  return menu;
+}
+document.addEventListener('pointerdown',e => {
+  document.querySelectorAll('.combined-filter[open]').forEach(menu => { if (!menu.contains(e.target)) menu.open = false; });
+});
 function selectPrimary(type) {
   if (!titles[type]) return;
   if (view !== type) {
@@ -1314,6 +1356,12 @@ function selectPrimary(type) {
   prefs.panels[0] = type; savePrefs();
   $('#timeline-title').textContent = titles[type]+(['local','mixed','home','public'].includes(type) ? 'タイムライン' : '');
   $('#primary-server-settings').hidden = type !== 'combined';
+  const head = $('#primary-panel .timeline-head');
+  let filter = head.querySelector('.combined-filter');
+  if (!filter) { filter = combinedFilterMenu(); head.insertBefore(filter,$('#updated')); }
+  filter.hidden = type !== 'combined';
+  if (type === 'combined') combinedReloads.set($('#feed'),() => load());
+  else combinedReloads.delete($('#feed'));
   $('#updated').hidden = type === 'notifications';
 }
 function openServerSettings() {
@@ -1430,7 +1478,7 @@ const themes = [
   {id:'day',name:'青空',swatches:['#e8f0f5','#f8fbff','#d8e6f0']},
   {id:'sand',name:'砂浜',swatches:['#f3eadb','#fff8ed','#e8dac5']}
 ];
-let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',showCw:false,showNsfw:false,combinedRefreshSeconds:60,
+let prefs = {colors:{...defaults},transparency:30,backgroundDarkness:70,columnDarkness:[0,0,0,0,0],columnWidths:[1,1,1],panels:['notifications'],heights:[100],extraColumns:[{panels:['mixed'],heights:[100]},{panels:['combined'],heights:[100]}],available:Object.keys(catalogue),homeRestrictedAdded:true,ctrlEnter:true,profileColumn:'last',composerPosition:'top',theme:'night',textTone:'light',showCw:false,showNsfw:false,combinedRefreshSeconds:60,
   servers:defaultServers.map(s => ({...s})),serverPresetVersion:2};
 function validServerHost(host) {
   return host.length <= 253 && host.includes('.') && host.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s)) &&
@@ -1438,6 +1486,8 @@ function validServerHost(host) {
 }
 try {
   const saved = JSON.parse(localStorage.getItem('friends-desk-settings') || '{}');
+  if (Array.isArray(saved.columnWidths) && saved.columnWidths.length >= 1 && saved.columnWidths.length <= 5 &&
+    saved.columnWidths.every(w => Number.isFinite(w) && w > 0)) prefs.columnWidths = saved.columnWidths;
   prefs.showCw = saved.showCw === true;
   prefs.showNsfw = saved.showNsfw === true;
   if ([30,60].includes(saved.combinedRefreshSeconds)) prefs.combinedRefreshSeconds = saved.combinedRefreshSeconds;
@@ -1446,7 +1496,7 @@ try {
     new Set(saved.panels).size === saved.panels.length && saved.panels.every(p => Object.hasOwn(titles,p))) {
     prefs.panels = saved.panels.slice(0,3);
     if (Array.isArray(saved.heights) && saved.heights.length === prefs.panels.length &&
-      saved.heights.every(h => Number.isInteger(h) && h >= 10 && h <= 100 && h % 10 === 0)) prefs.heights = saved.heights;
+      saved.heights.every(h => Number.isFinite(h) && h > 0 && h <= 100)) prefs.heights = saved.heights;
   }
   if (Array.isArray(saved.available)) {
     const available = [...new Set(saved.available.filter(p => Object.hasOwn(catalogue,p)))];
@@ -1467,7 +1517,7 @@ try {
     c && Array.isArray(c.panels) && c.panels.length >= 1 && c.panels.length <= 3 &&
     new Set(c.panels).size === c.panels.length && c.panels.every(p => Object.hasOwn(titles,p))
   ).map(c => ({panels:c.panels,heights:Array.isArray(c.heights) && c.heights.length === c.panels.length &&
-    c.heights.every(h => Number.isInteger(h) && h >= 10 && h <= 100 && h % 10 === 0) ? c.heights : defaultHeights(c.panels.length)}));
+    c.heights.every(h => Number.isFinite(h) && h > 0 && h <= 100) ? c.heights : defaultHeights(c.panels.length)}));
   if (Number.isInteger(saved.transparency) && saved.transparency >= 0 && saved.transparency <= 100 && saved.transparency % 10 === 0)
     prefs.transparency = saved.transparency;
   if (Array.isArray(saved.servers) && saved.servers.length <= MAX_LTL_SERVERS &&
@@ -1693,23 +1743,80 @@ let layoutColumn = 0;
 let layoutDraft = null;
 let layoutLastSelection = null;
 function layoutGroup(index) { return index === 0 ? prefs : prefs.extraColumns[index-1]; }
+function normalizedSizes(sizes) {
+  const total = sizes.reduce((a,b) => a+b,0);
+  return sizes.map(size => Math.max(0.01,Math.round(size/total*10000)/100));
+}
+function resizeHandle(axis,readSizes,applySizes) {
+  const handle = el('div','timeline-resize-handle resize-'+axis);
+  handle.tabIndex = 0; handle.setAttribute('role','separator');
+  handle.setAttribute('aria-orientation',axis === 'x' ? 'vertical' : 'horizontal');
+  handle.setAttribute('aria-label',axis === 'x' ? '列の幅を調整' : 'タイムラインの高さを調整');
+  const minimum = axis === 'x' ? 240 : 70;
+  const adjust = (sizes,delta) => {
+    const [all,index] = sizes;
+    const next = [...all], pair = all[index]+all[index+1];
+    const min = Math.min(minimum,pair/2);
+    next[index] = Math.max(min,Math.min(pair-min,all[index]+delta));
+    next[index+1] = pair-next[index]; applySizes(normalizedSizes(next));
+  };
+  handle.onpointerdown = e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); const sizes = readSizes(), start = axis === 'x' ? e.clientX : e.clientY;
+    handle.setPointerCapture(e.pointerId); handle.classList.add('dragging');
+    const move = event => adjust(sizes,(axis === 'x' ? event.clientX : event.clientY)-start);
+    const end = () => {
+      handle.classList.remove('dragging'); handle.removeEventListener('pointermove',move);
+      handle.removeEventListener('pointerup',end); handle.removeEventListener('pointercancel',end); savePrefs();
+    };
+    handle.addEventListener('pointermove',move); handle.addEventListener('pointerup',end); handle.addEventListener('pointercancel',end);
+  };
+  handle.onkeydown = e => {
+    const keys = axis === 'x' ? ['ArrowLeft','ArrowRight'] : ['ArrowUp','ArrowDown'];
+    if (!keys.includes(e.key)) return;
+    e.preventDefault(); adjust(readSizes(),(e.key === keys[0] ? -1 : 1)*(e.shiftKey ? 40 : 10)); savePrefs();
+  };
+  return handle;
+}
 function applyLayout() {
   const columns = [prefs,...prefs.extraColumns];
   const workspace = $('#workspace');
   workspace.style.setProperty('--column-count',String(columns.length));
   workspace.classList.toggle('multiple-columns',columns.length > 1);
+  workspace.querySelectorAll('.resize-x').forEach(h => h.remove());
+  const columnNodes = [...workspace.querySelectorAll(':scope > .primary-column, :scope > .timeline-stack')];
+  if (prefs.columnWidths.length !== columns.length) prefs.columnWidths = columns.map(() => 1);
+  const applyWidths = widths => {
+    prefs.columnWidths = widths;
+    workspace.style.gridTemplateColumns = widths.map(w => 'minmax(240px,'+w+'fr)').join(' 8px ');
+  };
+  workspace.style.gap = '0'; applyWidths(prefs.columnWidths);
+  for (let i = 0; i < columnNodes.length-1; i++) {
+    const handle = resizeHandle('x',() => [columnNodes.map(n => n.getBoundingClientRect().width),i],applyWidths);
+    columnNodes[i].after(handle);
+  }
   workspace.querySelectorAll('.timeline-stack').forEach(stack => {
     const group = columns[Number(stack.dataset.column)];
     if (!group) return;
     if (group.heights.length !== group.panels.length) group.heights = defaultHeights(group.panels.length);
     stack.classList.toggle('multi',group.panels.length > 1);
-    stack.style.gridTemplateRows = group.heights.map(h => 'minmax(48px,'+h+'fr)').join(' ');
+    stack.querySelectorAll(':scope > .resize-y').forEach(h => h.remove());
+    const panels = [...stack.querySelectorAll(':scope > .timeline-panel')];
+    const applyHeights = heights => {
+      group.heights = heights;
+      stack.style.gridTemplateRows = heights.map(h => 'minmax(70px,'+h+'fr)').join(' 8px ');
+    };
+    stack.style.gap = '0'; applyHeights(group.heights);
+    for (let i = 0; i < panels.length-1; i++) {
+      const handle = resizeHandle('y',() => [panels.map(n => n.getBoundingClientRect().height),i],applyHeights);
+      panels[i].after(handle);
+    }
   });
 }
 function renderLayout() {
   const group = layoutDraft;
-  const options = $('#layout-options'), heights = $('#layout-heights');
-  options.replaceChildren(); heights.replaceChildren();
+  const options = $('#layout-options');
+  options.replaceChildren();
   const order = [...group.panels,...prefs.available.filter(p => p !== 'settings' && !group.panels.includes(p))];
   for (const type of order) {
     const index = group.panels.indexOf(type), row = el('div','layout-option');
@@ -1742,19 +1849,6 @@ function renderLayout() {
     }
     options.append(row);
   }
-  const outputs = [];
-  function updateOutputs() {
-    const percentages = heightPercentages(group.heights);
-    outputs.forEach((out,i) => out.textContent = '指定 '+group.heights[i]+'% · 実際 約'+percentages[i]+'%');
-  }
-  group.panels.forEach((type,i) => {
-    const row = el('div','height-option'), label = el('label','',titles[type]);
-    const out = el('output'), range = el('input'); range.type = 'range'; range.min = '10'; range.max = '100'; range.step = '10'; range.value = String(group.heights[i]);
-    range.setAttribute('aria-label',titles[type]+'の高さの比率'); outputs.push(out);
-    range.oninput = () => { group.heights[i] = Number(range.value); updateOutputs(); };
-    row.append(label,out,range); heights.append(row);
-  });
-  updateOutputs();
 }
 function openLayout(index = 0) {
   layoutColumn = index;
@@ -1780,10 +1874,6 @@ $('#layout-settings').addEventListener('close',() => {
   }
   layoutDraft = null;
 });
-$('#layout-reset').onclick = () => {
-  if (!layoutDraft) return;
-  layoutDraft.heights = defaultHeights(layoutDraft.panels.length); renderLayout();
-};
 function availableSettings() {
   const area = $('#available-settings'); area.replaceChildren();
   for (const [type,title] of Object.entries(catalogue)) {
@@ -1814,7 +1904,7 @@ function createExtraPanel(type,column) {
   head.append(title);
   if (type === 'combined') {
     const settings = el('button','outline timeline-server-settings','設定'); settings.type = 'button';
-    settings.onclick = openServerSettings; head.append(settings);
+      settings.onclick = openServerSettings; head.append(settings,combinedFilterMenu());
   }
   const feed = el('div','extra-feed'), more = el('button','outline','さらに読み込む'); more.hidden = true;
   pollTargets.set(feed,type);
@@ -1838,6 +1928,7 @@ function createExtraPanel(type,column) {
     } catch(e) { if (ticket === generation) loading.textContent = e.message; }
   }
   more.onclick = () => loadPanel(true);
+    if (type === 'combined') combinedReloads.set(feed,() => loadPanel());
   loadPanel();
   return panel;
 }
@@ -1845,6 +1936,7 @@ function setupPanels() {
   closeProfile();
   const workspace = $('#workspace'), primary = $('#timelines');
   pollTargets.clear();
+  combinedReloads.clear();
   workspace.querySelectorAll('.timeline-stack[data-column]:not([data-column="0"])').forEach(c => c.remove());
   primary.querySelectorAll('.extra-panel').forEach(p => p.remove());
   selectPrimary(prefs.panels[0]);
@@ -1924,6 +2016,7 @@ $('#servers-save').onclick = () => {
     });
     if (new Set(servers.map(s => s.host)).size !== servers.length) throw new Error('同じサーバーが重複しています。');
     prefs.servers = servers; savePrefs();
+    if (combinedServerFilter && !servers.some(s => s.host === combinedServerFilter)) combinedServerFilter = '';
     $('#settings-message').textContent = 'サーバー一覧を保存しました。';
     if ([prefs,...prefs.extraColumns].some(c => c.panels.includes('combined'))) { setupPanels(); load(); }
   } catch(e) { $('#settings-message').textContent = e.message; }
@@ -1955,8 +2048,10 @@ async function autoRefresh() {
         if (now-(combinedFetchAt.get(feed) ?? 0) < prefs.combinedRefreshSeconds*1000) return;
         combinedFetchAt.set(feed,now);
       }
+      const requestedFilter = combinedServerFilter;
       try {
         const page = await getPage(type,null,newMixedState(),true);
+        if (type === 'combined' && requestedFilter !== combinedServerFilter) return;
         if (/API制限|もう一度試してください/.test($('#notice').textContent)) notice();
         if (!feed.isConnected || pollTargets.get(feed) !== type || (feed === $('#feed') && view !== type)) return;
         const keys = new Set([...feed.querySelectorAll(':scope > [data-entry-key]')].map(n => n.dataset.entryKey));
