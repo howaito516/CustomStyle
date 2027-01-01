@@ -631,7 +631,7 @@ async function getPage(type, next, state, pollOnly = false) {
   if (!authenticated && ['home','homeRestricted','mixed','notifications','bookmarks','dm','profile','search','voice','events','announcements','favourites','lists','followRequests','supporters','finance'].includes(type)) throw new Error('ログインしてください。');
   if (type === 'homeRestricted') return restrictedHomePage(next,pollOnly);
   if (type === 'mixed') return mixedPage(state);
-  if (type === 'combined') return combinedPage(state);
+  if (type === 'combined') return combinedPage(state,combinedServerFilter);
   if (type === 'search') return {items:[]};
   if (type === 'finance') {
     const now = new Date(), from = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-5,1)).toISOString().slice(0,10);
@@ -649,11 +649,10 @@ async function getPage(type, next, state, pollOnly = false) {
   }
   return api(paths[type]+(next ? '&cursor='+encodeURIComponent(next) : ''));
 }
-async function combinedPage(state) {
+async function combinedPage(state,filter = '') {
   if (!state.combined) {
     if (!prefs.servers.length) throw new Error('設定でLTLサーバーを指定してください。');
-    const selected = prefs.servers.filter(s => !combinedServerFilter || s.host === combinedServerFilter);
-    if (!selected.length) combinedServerFilter = '';
+    const selected = prefs.servers.filter(s => !filter || s.host === filter);
     state.combined = {
       sources:(selected.length ? selected : prefs.servers).map(s => ({...s,cursor:null,done:false,items:[],cursors:new Set()})),
       seen:new Set(),warnings:[]
@@ -1343,6 +1342,12 @@ function combinedFilterMenu() {
   menu.addEventListener('toggle',() => { if (menu.open) renderCombinedFilter(menu); });
   return menu;
 }
+function timelineTopButton(panel) {
+  const button = el('button','outline timeline-top-button','↑'); button.type = 'button';
+  button.title = 'このタイムラインの先頭へ'; button.setAttribute('aria-label',button.title);
+  button.onclick = () => panel.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  return button;
+}
 document.addEventListener('pointerdown',e => {
   document.querySelectorAll('.combined-filter[open]').forEach(menu => { if (!menu.contains(e.target)) menu.open = false; });
 });
@@ -1357,6 +1362,7 @@ function selectPrimary(type) {
   $('#timeline-title').textContent = titles[type]+(['local','mixed','home','public'].includes(type) ? 'タイムライン' : '');
   $('#primary-server-settings').hidden = type !== 'combined';
   const head = $('#primary-panel .timeline-head');
+  if (!head.querySelector('.timeline-top-button')) head.insertBefore(timelineTopButton($('#primary-panel')),head.children[1] || null);
   let filter = head.querySelector('.combined-filter');
   if (!filter) { filter = combinedFilterMenu(); head.insertBefore(filter,$('#updated')); }
   filter.hidden = type !== 'combined';
@@ -1901,7 +1907,7 @@ function createExtraPanel(type,column) {
   const panel = el('section','timeline-panel extra-panel');
   const head = el('div','timeline-head'), title = el('button','timeline-select',titles[type]);
   title.onclick = () => openLayout(column); title.title = 'タイムラインの選択・配置';
-  head.append(title);
+  head.append(title,timelineTopButton(panel));
   if (type === 'combined') {
     const settings = el('button','outline timeline-server-settings','設定'); settings.type = 'button';
       settings.onclick = openServerSettings; head.append(settings,combinedFilterMenu());

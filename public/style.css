@@ -356,3 +356,4 @@ dialog{color:var(--text)}
 .combined-filter>summary{display:flex;align-items:center;gap:6px}
 .combined-filter-selected{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .combined-filter-clear{padding:0 4px;background:transparent;color:inherit;font-size:16px;line-height:1}
+.timeline-top-button{padding:3px 8px;min-width:28px;font-size:15px;line-height:1.2;flex:none}
