@@ -1568,12 +1568,14 @@ for (const column of prefs.extraColumns) {
 }
 $('#ctrl-enter').checked = prefs.ctrlEnter;
 $('#ctrl-enter').onchange = e => { prefs.ctrlEnter = e.target.checked; savePrefs(); };
-$('#draft').addEventListener('keydown',e => {
-  if (prefs.ctrlEnter && e.ctrlKey && e.key === 'Enter' && !e.isComposing && !e.repeat) {
-    e.preventDefault();
-    if (authenticated && !$('#submit').disabled) $('#submit').click();
-  }
-});
+for (const field of [$('#draft'), $('#cw-text')]) {
+  field.addEventListener('keydown',e => {
+    if (prefs.ctrlEnter && e.ctrlKey && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      if (!e.repeat && authenticated && !$('#submit').disabled) $('#submit').click();
+    }
+  });
+}
 const postColors = prefs.colors;
 function applyTheme() {
   document.documentElement.dataset.theme = prefs.theme;
