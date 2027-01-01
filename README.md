@@ -23,7 +23,7 @@ Renderでは `RENDER_EXTERNAL_URL` を使用します。別のホスティング
 
 ## 起動
 
-使用時は[start.cmdを起動してください.txt](https://github.com/howaito516/CustomStyle/blob/main/start.cmd%E3%82%92%E8%B5%B7%E5%8B%95%E3%81%97%E3%81%A6%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84.txt)を参照してください。
+[使用時はstart.cmdを起動してください.txt](https://github.com/howaito516/CustomStyle/blob/main/%E4%BD%BF%E7%94%A8%E6%99%82%E3%81%AFstart.cmd%E3%82%92%E8%B5%B7%E5%8B%95%E3%81%97%E3%81%A6%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84.txt)を参照してください。
 
 ### 利用者のPCで実行する場合
 
