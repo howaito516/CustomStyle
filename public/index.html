@@ -110,6 +110,25 @@
     <button id="servers-save" class="outline">サーバー一覧を保存</button>
     </section>
     <section id="settings-other" role="tabpanel" aria-labelledby="tab-other" hidden>
+      <h3>通知音</h3>
+      <label><input id="notification-sound-enabled" type="checkbox"> 通知音を鳴らす</label>
+      <label>効果音
+        <select id="notification-sound-preset">
+          <option value="chime">チャイム</option>
+          <option value="pop">ポップ</option>
+          <option value="bell">ベル</option>
+          <option value="custom" disabled>カスタム音声</option>
+        </select>
+      </label>
+      <label>音声ファイルを指定
+        <input id="notification-sound-file" type="file" accept="audio/*">
+      </label>
+      <span id="notification-sound-name"></span>
+      <button id="notification-sound-remove" class="outline" type="button" hidden>音声ファイルを削除</button>
+      <label>音量 <input id="notification-sound-volume" type="range" min="0" max="100" step="5" value="50"> <output id="notification-sound-level">50％</output></label>
+      <button id="notification-sound-test" class="outline" type="button">テスト再生</button>
+      <p>ブラウザーの制限により、音を鳴らすには画面を一度クリックする必要があります。</p>
+      <p id="notification-sound-status" role="status"></p>
       <h3>投稿の表示</h3>
       <label><input id="show-cw-default" type="checkbox"> CW の本文を初めから表示する</label>
       <label><input id="show-nsfw-default" type="checkbox"> NSFW のメディアを初めから表示する</label>
@@ -166,6 +185,7 @@
         <li>すべての通知とメンションを切り替えられます。</li>
         <li>お気に入りやブーストの通知から対象の投稿内容を確認できます。</li>
         <li>通知時刻を「○秒前」「○分前」「○時間前」「○日前」で表示します。</li>
+        <li>通知音の種類や音量を変更でき、音声ファイルの指定とテスト再生にも対応します。</li>
       </ul>
       <h3>プロフィール・投稿詳細</h3>
       <ul>
