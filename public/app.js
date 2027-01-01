@@ -226,16 +226,19 @@ async function showThread(status) {
   dialog.addEventListener('close',() => dialog.remove(),{once:true});
   dialog.showModal();
 }
+function statusAction(id,action,data = {}) {
+  return api('/status-action/'+encodeURIComponent(id)+'/'+action,data,'POST');
+}
 async function prepareStatusDraft(status,mode) {
   if (draftImages.length || $('#draft').value || quotedStatus || editingStatus || redraftMedia.length) {
     if (!confirm('現在の下書きを置き換えますか？')) return;
   }
-  const source = await api('/api/v1/statuses/'+encodeURIComponent(status.id)+'/source');
+  const source = await statusAction(status.id,'source');
   const text = source.text ?? source.status;
   if (typeof text !== 'string') throw new Error('投稿の編集用テキストを取得できませんでした。');
   if (mode === 'redraft') {
     if (!confirm('元の投稿を削除して、書き直し用の下書きにしますか？')) return;
-    await api('/api/v1/statuses/'+encodeURIComponent(status.id),{},'DELETE');
+    await statusAction(status.id,'delete');
   }
   for (const image of draftImages) URL.revokeObjectURL(image.url);
   draftImages.length = 0; renderDraftImages(); clearQuote(); clearReply();
@@ -244,9 +247,10 @@ async function prepareStatusDraft(status,mode) {
   editingMedia = mode === 'edit' ? (status.media_attachments || []).map(m => m.id) : [];
   redraftMedia = mode === 'redraft' ? (status.media_attachments || []).map(m => m.id) : [];
   renderDraftImages(); $('#media-sensitive').checked = !!status.sensitive && hasSensitiveMedia();
-  $('#cw-text').value = status.spoiler_text || '';
-  $('#cw-row').hidden = !status.spoiler_text;
-  $('#draft-cw').classList.toggle('on',!!status.spoiler_text);
+  const warning = source.spoiler_text ?? status.spoiler_text ?? '';
+  $('#cw-text').value = warning;
+  $('#cw-row').hidden = !warning;
+  $('#draft-cw').classList.toggle('on',!!warning);
   $('#draft').value = text; $('#visibility').value = status.visibility || 'public';
   $('#submit').textContent = editingStatus ? '編集を保存' : '投稿';
   $('#cancel-edit').hidden = !editingStatus;
@@ -292,13 +296,14 @@ function postMenuButton(status,external) {
     if (own) {
       add('✎','編集',authenticatedAction(s => prepareStatusDraft(s,'edit')));
       add('⌖',status.pinned ? 'ピン留めを解除' : 'プロフィールにピン留め',authenticatedAction(async s => {
-        const updated = await api('/api/v1/statuses/'+s.id+'/pin',{},s.pinned ? 'DELETE' : 'POST');
-        status.pinned = updated.pinned;
+        const unpin = !!s.pinned;
+        await statusAction(s.id,unpin ? 'unpin' : 'pin');
+        status.pinned = !unpin;
       }));
       add('▤','削除して書き直す…',authenticatedAction(s => prepareStatusDraft(s,'redraft')));
       add('♜','削除…',authenticatedAction(async s => {
         if (!confirm('この投稿を削除しますか？')) return;
-        await api('/api/v1/statuses/'+s.id,{},'DELETE'); setupPanels(); await load();
+        await statusAction(s.id,'delete'); setupPanels(); await load();
       }));
     }
     (button.closest('dialog') || document.body).append(menu);
@@ -1468,9 +1473,9 @@ $('#submit').onclick = async () => {
     for (const image of draftImages) media.push(await uploadDraftImage(image));
     const cw = $('#cw-row').hidden ? '' : $('#cw-text').value.trim();
     if (editingStatus) {
-      await api('/api/v1/statuses/'+encodeURIComponent(editingStatus),{text:status,spoiler_text:cw,
+      await statusAction(editingStatus,'edit',{text:status,spoiler_text:cw,
         sensitive:!!cw || (hasSensitiveMedia() ? $('#media-sensitive').checked : editingSensitive),
-        media:[...editingMedia.map(id => ({id})),...media]},'PUT');
+        media:[...editingMedia.map(id => ({id})),...media]});
     } else {
       await api('/api/v1/statuses',{text:status,visibility:$('#visibility').value,
         ...(cw ? {spoiler_text:cw} : {}),...(cw || (hasSensitiveMedia() && $('#media-sensitive').checked) ? {sensitive:true} : {}),
