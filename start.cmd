@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if not exist "server.js" goto incomplete
 if exist "runtime\node.exe" goto bundled
 where node >nul 2>nul
 if errorlevel 1 goto download
@@ -21,5 +22,9 @@ if errorlevel 1 goto failed
 exit /b 0
 :failed
 echo CustomStyle could not start.
+pause
+exit /b 1
+:incomplete
+powershell.exe -NoProfile -Command "Write-Host ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('c2VydmVyLmpzIOOBjOimi+OBpOOBi+OCiuOBvuOBm+OCk+OAglpJUOOCkuWPs+OCr+ODquODg+OCr+OBl+OBpuOAjOOBmeOBueOBpuWxlemWi+OAjeOCkumBuOOBs+OAgeWxlemWi+WFiOOBriBzdGFydC5jbWQg44KS6LW35YuV44GX44Gm44GP44Gg44GV44GE44CC')))"
 pause
 exit /b 1
