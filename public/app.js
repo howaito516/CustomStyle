@@ -1495,10 +1495,13 @@ async function uploadDraftImage(image) {
   return {id:image.id,...(image.description.trim() ? {description:image.description.trim()} : {})};
 }
 $('#submit').onclick = async () => {
+  if (postingMedia) return;
   if (!authenticated) return login();
   const status = $('#draft').value.trim(); if (!status && !quotedStatus && !draftImages.length && !editingMedia.length && !redraftMedia.length) return notice('投稿内容を入力してください。');
   if (draftImages.length && !mediaUploadSupported) return notice('CustomStyle のサーバーを再起動してから再読み込みしてください。');
-  $('#submit').disabled = true; postingMedia = true;
+  const submitButton = $('#submit');
+  submitButton.disabled = true; submitButton.setAttribute('aria-busy','true'); postingMedia = true;
+  let posted = false;
   try {
     const media = [];
     for (const image of draftImages) media.push(await uploadDraftImage(image));
@@ -1519,8 +1522,12 @@ $('#submit').onclick = async () => {
     $('#draft').value = ''; $('#count').textContent = '0'; previewDraftEmoji(); clearQuote();
     for (const image of draftImages) URL.revokeObjectURL(image.url);
     draftImages.length = 0; renderDraftImages();
-    setupPanels(); await load();
-  } catch (e) { notice(e.message); } finally { $('#submit').disabled = false; postingMedia = false; }
+    posted = true;
+  } catch (e) { notice(e.message); }
+  finally {
+    submitButton.disabled = false; submitButton.removeAttribute('aria-busy'); postingMedia = false;
+  }
+  if (posted) { setupPanels(); await load(); }
 };
 const defaults = {unlisted:'#803e80',private:'#34346d',direct:'#5a5a2a'};
 const palettes = [
