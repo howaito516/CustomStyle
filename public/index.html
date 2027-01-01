@@ -97,7 +97,11 @@
     <section id="settings-servers" role="tabpanel" aria-labelledby="tab-servers" hidden>
     <h3>複数サーバーLTL</h3>
     <p>公開LTLを取得するサーバーを最大50件指定します。1行に「ホスト名 種類」を入力してください。種類は mycroblog または mastodon です。（種類未入力時はmastodonとして扱います）</p>
-    <p>※best-friends.chatは、ログインしないとLTLが取得できないため利用不可</p>
+    <h3>best-friends.chat のログイン</h3>
+    <p>このサーバーのLTLにはログインが必要です。読み取り権限で接続します。</p>
+    <button id="mastodon-connect" class="outline" type="button">ログインしてLTLに追加</button>
+    <button id="mastodon-include" class="outline" type="button" hidden></button>
+    <span id="mastodon-state" role="status"></span>
     <p>※サーバ負荷軽減のため、更新は60秒ごと</p>
     <textarea id="server-list" aria-label="LTLサーバー一覧" placeholder="my.best-friends.chat mycroblog&#10;example.social mastodon"></textarea>
     <button id="servers-save" class="outline">サーバー一覧を保存</button>

@@ -20,6 +20,7 @@ let ownAccountId = null, editingStatus = null, editingMedia = [], editingSensiti
 let replyStatus = null, draftEmojiMode = false;
 let profileStatusesSupported = false;
 let mediaUploadSupported = false;
+let mastodonAuthenticated = false;
 let apiRetryAt = 0;
 const pendingReads = new Map();
 function notice(message = '') { $('#notice').textContent = message; }
@@ -343,20 +344,33 @@ function postCard(item) {
     quote.append(el('strong','',quoted.account.display_name || quoted.account.acct || ''),richContent(quoted.content,quoted.emojis));
     card.append(quote);
   }
-  for (const m of status.media_attachments || []) {
+  const attachments = status.media_attachments || [];
+  let mediaTarget = card;
+  if (status.sensitive && attachments.some(m => safeUrl(m.url || m.preview_url))) {
+    const reveal = el('details','sensitive-media');
+    reveal.append(el('summary','','センシティブなメディアを表示'));
+    card.append(reveal); mediaTarget = reveal;
+  }
+  const images = attachments.filter(m => m.type === 'image' && safeUrl(m.url || m.preview_url));
+  const imageGrid = images.length > 1 ? el('div','post-image-grid') : null;
+  if (imageGrid) {
+    imageGrid.dataset.count = String(images.length);
+    mediaTarget.append(imageGrid);
+  }
+  for (const m of attachments) {
     const url = safeUrl(m.url || m.preview_url);
     if (!url) continue;
-    if (m.type === 'image' && !status.sensitive) {
+    if (m.type === 'image') {
       const img = el('img','media'); img.src = url; img.alt = m.description || ''; img.loading = 'lazy';
       const preview = el('button','image-trigger'); preview.setAttribute('aria-label','画像をプレビュー');
-      preview.append(img); preview.onclick = () => showImage(url,img.alt); card.append(preview);
-    } else if (['video','gifv','audio'].includes(m.type) && !status.sensitive) {
+        preview.append(img); preview.onclick = () => showImage(url,img.alt); (imageGrid || mediaTarget).append(preview);
+    } else if (['video','gifv','audio'].includes(m.type)) {
       const player = el(m.type === 'audio' ? 'audio' : 'video','media');
       player.src = url; player.controls = true; player.preload = 'metadata';
       const poster = safeUrl(m.preview_url); if (poster && player.tagName === 'VIDEO') player.poster = poster;
-      card.append(player);
+        mediaTarget.append(player);
     } else {
-      const a = el('a','','添付メディアを開く'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.append(a);
+        const a = el('a','','添付メディアを開く'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; mediaTarget.append(a);
     }
   }
   renderReactions(card,status,!!item._source);
@@ -1215,10 +1229,55 @@ async function login() {
   try { notice('認証ページを準備しています…'); const result = await api('/login',{}); location.href = result.url; }
   catch (e) { notice(e.message); }
 }
+function renderMastodonConnection() {
+  const button = $('#mastodon-connect');
+  button.textContent = mastodonAuthenticated ? 'best-friends.chat からログアウト' : 'ログインしてLTLに追加';
+  $('#mastodon-state').textContent = mastodonAuthenticated ? ' 接続中' : ' 未接続';
+  const include = $('#mastodon-include');
+  include.hidden = !mastodonAuthenticated;
+  include.textContent = prefs.servers.some(s => s.host === 'best-friends.chat' && s.type === 'mastodon')
+    ? 'LTL一覧から外す' : 'LTL一覧に追加';
+}
+$('#mastodon-include').onclick = () => {
+  const index = prefs.servers.findIndex(s => s.host === 'best-friends.chat');
+  if (index >= 0) prefs.servers.splice(index,1);
+  else if (prefs.servers.length < MAX_LTL_SERVERS) prefs.servers.push({host:'best-friends.chat',type:'mastodon'});
+  else { $('#settings-message').textContent = 'サーバー一覧を50件未満にしてください。'; return; }
+  savePrefs(); $('#server-list').value = prefs.servers.map(s => s.host+' '+s.type).join('\n');
+  renderMastodonConnection(); $('#settings-message').textContent = 'LTL一覧を更新しました。';
+  setupPanels(); load();
+};
+$('#mastodon-connect').onclick = async () => {
+  const button = $('#mastodon-connect'); button.disabled = true;
+  try {
+    if (mastodonAuthenticated) {
+      await api('/external-logout',{}); mastodonAuthenticated = false;
+      renderMastodonConnection();
+      $('#settings-message').textContent = 'best-friends.chat からログアウトしました。';
+      setupPanels(); load();
+      return;
+    }
+    if (!authenticated) throw new Error('先に CustomStyle にログインしてください。');
+    if (!prefs.servers.some(s => s.host === 'best-friends.chat') && prefs.servers.length >= MAX_LTL_SERVERS)
+      throw new Error('サーバー一覧を50件未満にしてください。');
+    const result = await api('/external-login',{}); location.href = result.url;
+  } catch (e) { $('#settings-message').textContent = e.message; }
+  finally { button.disabled = false; }
+};
 async function init() {
   try {
     const session = await api('/session');
     authenticated = session.authenticated;
+    mastodonAuthenticated = session.mastodonAuthenticated === true;
+    const currentUrl = new URL(location.href);
+    if (currentUrl.searchParams.get('mastodon') === 'connected' && mastodonAuthenticated) {
+      const existing = prefs.servers.find(s => s.host === 'best-friends.chat');
+      if (existing) existing.type = 'mastodon';
+      else if (prefs.servers.length < MAX_LTL_SERVERS) prefs.servers.push({host:'best-friends.chat',type:'mastodon'});
+      savePrefs(); currentUrl.searchParams.delete('mastodon');
+      history.replaceState(null,'',currentUrl.pathname+currentUrl.search+currentUrl.hash);
+    }
+    renderMastodonConnection();
     profileStatusesSupported = session.capabilities?.profileStatuses === true;
     mediaUploadSupported = session.capabilities?.mediaUpload === true;
     if (authenticated) {
