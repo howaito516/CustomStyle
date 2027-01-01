@@ -3,6 +3,30 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
+test('built-in notification audio plays without a network request', async () => {
+  const app = readFileSync('public/app.js','utf8');
+  const encoded = app.match(/const ONOMA_AUDIO_BASE64 = '([^']+)';/)?.[1];
+  assert.ok(encoded);
+  assert.deepEqual(Buffer.from(encoded,'base64'),readFileSync('public/notification-pop.mp3'));
+  const start = app.indexOf('let notificationAudioContext,');
+  const end = app.indexOf('function renderNotificationSoundSettings()',start);
+  let player, playedBlob;
+  class Audio {
+    constructor() { player = this; }
+    async play() {}
+  }
+  const context = vm.createContext({
+    ONOMA_AUDIO_BASE64:encoded, prefs:{soundPreset:'onoma',soundEnabled:true,soundVolume:50},
+    document:{addEventListener() {}}, Audio, Blob, atob,
+    URL:{createObjectURL(blob) { playedBlob = blob; return 'blob:test'; },revokeObjectURL() {}}
+  });
+  vm.runInContext(app.slice(start,end),context);
+  await vm.runInContext('playNotificationSound(true)',context);
+  assert.equal(player.volume,0.5);
+  assert.equal(playedBlob.type,'audio/mpeg');
+  assert.equal(playedBlob.size,10946);
+});
+
 test('notification sound ignores initial and repeated notifications', async () => {
   const app = readFileSync('public/app.js','utf8');
   const start = app.indexOf('let notificationSoundInitialized');
