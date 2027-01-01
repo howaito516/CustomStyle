@@ -23,7 +23,7 @@ function createSubmit() {
     $:element, authenticated:true, postingMedia:false, quotedStatus:null, editingStatus:null,
     draftImages:[], editingMedia:[], redraftMedia:[], replyStatus:null,
     api:() => request, notice() {}, clearReply() {}, previewDraftEmoji() {}, clearQuote() {},
-    renderDraftImages() {}, setupPanels() {}, load:async () => {}, hasSensitiveMedia:() => false
+    renderDraftImages() {}, refreshTimelines:async () => {}, hasSensitiveMedia:() => false
   });
   element('#draft').value = '投稿テスト';
   vm.runInContext(app.slice(start,end),context);
