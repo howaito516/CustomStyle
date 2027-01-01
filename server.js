@@ -57,6 +57,7 @@ async function mastodonApp() {
 }
 const files = new Map([['/', ['index.html','text/html; charset=utf-8']], ['/app.js',['app.js','text/javascript; charset=utf-8']], ['/voice.js',['voice.js','text/javascript; charset=utf-8']], ['/style.css',['style.css','text/css; charset=utf-8']]]);
 files.set('/notification-pop.mp3',['notification-pop.mp3','audio/mpeg']);
+files.set('/local-link.svg',['local-link.svg','image/svg+xml']);
 const readPaths = /^\/api\/v1\/(?:timelines\/(?:local|home|federated|list\/[a-f0-9-]+)|accounts\/(?:verify_credentials|search|[a-f0-9-]+(?:\/statuses)?)|statuses\/search|custom_emojis|notifications|bookmarks|favourites|conversations|voice\/rooms|events|announcements|lists|instance\/(?:supporters|cost_totals|income_totals)|statuses\/[a-f0-9-]+(?:\/(?:context|source))?)$/;
 const writePaths = /^\/api\/v1\/(?:statuses|statuses\/[a-f0-9-]+\/(?:favourite|boost|bookmark|pin|unpin|mute|unmute))$/;
 const deletePaths = /^\/api\/v1\/statuses\/[a-f0-9-]+(?:\/(?:favourite|boost|bookmark|reaction))?$/;
