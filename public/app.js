@@ -103,18 +103,41 @@ function emojiText(text,map) {
   }
   fragment.append(document.createTextNode(text.slice(end))); return fragment;
 }
+function webLinkUrl(value) {
+  if (typeof value !== 'string' || !/^(?:https?|ttps?|ttp):\/\//i.test(value)) return null;
+  const normalized = /^ttps?:/i.test(value) || /^ttp:/i.test(value) ? 'h'+value : value;
+  try {
+    const url = new URL(normalized);
+    return ['http:','https:'].includes(url.protocol) && url.hostname ? url.href : null;
+  } catch { return null; }
+}
+function linkedText(text,map) {
+  const fragment = document.createDocumentFragment();
+  let end = 0;
+  for (const match of text.matchAll(/(?<![a-zA-Z0-9_])(?:https?|ttps?|ttp):\/\/[^\s<>"'「」『』。、，！？]+/gi)) {
+    const label = match[0].replace(/[.,!?;:）)\]】]+$/g,'');
+    const href = webLinkUrl(label);
+    if (!href) continue;
+    fragment.append(emojiText(text.slice(end,match.index),map));
+    const link = el('a','',label); link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    fragment.append(link); end = match.index+label.length;
+  }
+  fragment.append(emojiText(text.slice(end),map)); return fragment;
+}
 function richContent(html,emojis) {
   const parsed = new DOMParser().parseFromString(html || '', 'text/html');
   const target = el('div','content');
   const map = emojiMap(emojis);
   function copy(source, dest) {
     for (const child of source.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE) { dest.append(emojiText(child.textContent,map)); continue; }
+      if (child.nodeType === Node.TEXT_NODE) {
+        dest.append(dest.closest('a,code') ? emojiText(child.textContent,map) : linkedText(child.textContent,map)); continue;
+      }
       if (child.nodeType !== Node.ELEMENT_NODE || ['SCRIPT','STYLE'].includes(child.tagName)) continue;
       const tag = child.tagName.toLowerCase();
       if (['p','br','a','span','strong','em','blockquote','code'].includes(tag)) {
         const n = el(tag);
-        if (tag === 'a') { const href = safeUrl(child.getAttribute('href')); if (href) { n.href = href; n.target = '_blank'; n.rel = 'noopener noreferrer'; } }
+        if (tag === 'a') { const href = webLinkUrl(child.getAttribute('href')); if (href) { n.href = href; n.target = '_blank'; n.rel = 'noopener noreferrer'; } }
         copy(child,n); dest.append(n);
       } else copy(child,dest);
     }
