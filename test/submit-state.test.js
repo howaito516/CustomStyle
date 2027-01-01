@@ -21,7 +21,7 @@ function createSubmit() {
   const request = new Promise((yes,no) => { resolve = yes; reject = no; });
   const context = vm.createContext({
     $:element, authenticated:true, postingMedia:false, quotedStatus:null, editingStatus:null,
-    draftImages:[], editingMedia:[], redraftMedia:[], replyStatus:null,
+    draftImages:[], editingMedia:[], redraftMedia:[], retainedMedia:new Map(), replyStatus:null,
     api:() => request, notice() {}, clearReply() {}, previewDraftEmoji() {}, clearQuote() {},
     renderDraftImages() {}, refreshTimelines:async () => {}, hasSensitiveMedia:() => false
   });

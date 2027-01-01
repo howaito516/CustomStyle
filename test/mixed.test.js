@@ -32,3 +32,16 @@ test('mixed timeline merges external home posts and local pages without duplicat
   assert.equal(ids[1],'external');
   assert.equal(second.next_cursor,null);
 });
+
+test('mixed timeline includes the viewer’s local unlisted posts', async () => {
+  const source = await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+  const functions = source.slice(source.indexOf('function newMixedState()'),source.indexOf('function notificationCard('));
+  const context = {paths:{local:'/local',home:'/home'},localDomain:'my.best-friends.chat',ownAccountId:'me',
+    api:async path => ({items:path === '/local' ? [] : [
+      {id:'mine',visibility:'unlisted',account:{id:'me',domain:'my.best-friends.chat'}},
+      {id:'other',visibility:'unlisted',account:{id:'other',domain:'my.best-friends.chat'}}
+    ],next_cursor:null})};
+  vm.runInNewContext(functions+'\nthis.tools = {newMixedState,mixedPage};',context);
+  const page = await context.tools.mixedPage(context.tools.newMixedState());
+  assert.equal(Array.from(page.items,s => s.id).join(','),'mine');
+});
