@@ -303,6 +303,7 @@ function postMenuButton(status,external) {
       }));
       add('▤','削除して書き直す',authenticatedAction(s => prepareStatusDraft(s,'redraft')));
       add('♜','削除',authenticatedAction(async s => {
+        if (!confirm('この投稿を削除しますか？')) return;
         await statusAction(s.id,'delete'); await refreshTimelines();
       }));
     }
