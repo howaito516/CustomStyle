@@ -9,7 +9,9 @@ import { externalTimeline } from './external.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const port = Number(process.env.PORT || 4173);
-const configuredOrigin = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+// A local launch must never inherit a hosting provider's public origin.
+const localOnly = process.argv.includes('--local-only');
+const configuredOrigin = localOnly ? undefined : process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
 const hosted = !!configuredOrigin;
 const origin = hosted ? new URL(configuredOrigin).origin : 'http://127.0.0.1:' + port;
 if (hosted && (!origin.startsWith('https://') || configuredOrigin.replace(/\/$/,'') !== origin))
@@ -201,7 +203,7 @@ const server = http.createServer(async (req,res) => {
       if (!token.access_token) throw new Error('Mastodonの認証に失敗しました。');
       session.mastodonToken = token.access_token;
       rotateSession(res,sid,session);
-      res.writeHead(302,{Location:'/'}); return res.end();
+      res.writeHead(302,{Location:'/?mastodon=connected'}); return res.end();
     }
     if (url.pathname === '/external-logout' && req.method === 'POST') {
       delete session.mastodonToken; return json(res,200,{ok:true});
@@ -211,6 +213,8 @@ const server = http.createServer(async (req,res) => {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')
         return json(res,403,{error:'Invalid origin'});
       const host = url.searchParams.get('host') || '', type = url.searchParams.get('type') || '';
+      if (host === 'best-friends.chat' && type === 'mastodon' && !session.mastodonToken)
+        return json(res,401,{error:'best-friends.chat にログインしてください。設定のサーバータブから接続できます。'});
       const page = await externalTimeline(host,type,url.searchParams.get('cursor'),
         host === 'best-friends.chat' && type === 'mastodon' ? session.mastodonToken : undefined);
       return json(res,200,page);
