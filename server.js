@@ -149,7 +149,7 @@ const server = http.createServer(async (req,res) => {
     const url = new URL(req.url,origin);
     if (files.has(url.pathname) && req.method === 'GET') {
       const [file,type] = files.get(url.pathname);
-      res.writeHead(200,{'Content-Type':type}); return res.end(await readFile(path.join(root,file)));
+      res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-cache'}); return res.end(await readFile(path.join(root,file)));
     }
     let sid = (req.headers.cookie || '').split(';').map(s => s.trim())
       .find(s => s.startsWith(cookieName+'='))?.slice(cookieName.length+1);
@@ -259,23 +259,33 @@ const server = http.createServer(async (req,res) => {
       }
       return json(res,200,result);
     }
-    const valid = req.method === 'GET' ? readPaths.test(url.pathname) || searchPath.test(url.pathname) || statusLookupPath.test(url.pathname) || accountRead.test(url.pathname) || eventRead.test(url.pathname) || /^\/api\/v1\/media\/[a-f0-9-]+$/.test(url.pathname) :
-      req.method === 'POST' ? writePaths.test(url.pathname) || accountAction.test(url.pathname) || listAction.test(url.pathname) || voiceAction.test(url.pathname) || ['/api/v1/events','/api/v1/voice/rooms'].includes(url.pathname) || /^\/api\/v1\/events\/[a-f0-9-]+\/board$/.test(url.pathname) :
-      req.method === 'PUT' ? reactionPath.test(url.pathname) || editPath.test(url.pathname) || /^\/api\/v1\/events\/[a-f0-9-]+\/rsvp$/.test(url.pathname) :
-      req.method === 'PATCH' ? listAction.test(url.pathname) :
-      req.method === 'DELETE' && (deletePaths.test(url.pathname) || listAction.test(url.pathname) || accountUndo.test(url.pathname) ||
+    // A single client endpoint maps each supported operation to its API method.
+    const statusAction = req.method === 'POST' && /^\/status-action\/([a-f0-9-]+)\/(source|edit|delete|pin|unpin)$/.exec(url.pathname);
+    let proxyMethod = req.method;
+    if (statusAction) {
+      const [,id,action] = statusAction;
+      const routes = {source:['GET','/source'],edit:['PUT',''],delete:['DELETE',''],pin:['POST','/pin'],unpin:['DELETE','/pin']};
+      const [method,suffix] = routes[action];
+      proxyMethod = method; url.pathname = '/api/v1/statuses/'+id+suffix;
+      if (method === 'GET') req.resume();
+    }
+    const valid = proxyMethod === 'GET' ? readPaths.test(url.pathname) || searchPath.test(url.pathname) || statusLookupPath.test(url.pathname) || accountRead.test(url.pathname) || eventRead.test(url.pathname) || /^\/api\/v1\/media\/[a-f0-9-]+$/.test(url.pathname) :
+      proxyMethod === 'POST' ? writePaths.test(url.pathname) || accountAction.test(url.pathname) || listAction.test(url.pathname) || voiceAction.test(url.pathname) || ['/api/v1/events','/api/v1/voice/rooms'].includes(url.pathname) || /^\/api\/v1\/events\/[a-f0-9-]+\/board$/.test(url.pathname) :
+      proxyMethod === 'PUT' ? reactionPath.test(url.pathname) || editPath.test(url.pathname) || /^\/api\/v1\/events\/[a-f0-9-]+\/rsvp$/.test(url.pathname) :
+      proxyMethod === 'PATCH' ? listAction.test(url.pathname) :
+      proxyMethod === 'DELETE' && (deletePaths.test(url.pathname) || listAction.test(url.pathname) || accountUndo.test(url.pathname) ||
         /^\/api\/v1\/statuses\/[a-f0-9-]+\/(?:pin|mute)$/.test(url.pathname) ||
         /^\/api\/v1\/voice\/rooms\/[a-f0-9-]+\/(?:participation|hand|speaker|participants\/[a-f0-9-]+\/speaking_permission)$/.test(url.pathname));
     if (valid) {
-      if (!session.token && !(!hosted && req.method === 'GET' && (['/api/v1/timelines/local','/api/v1/timelines/federated'].includes(url.pathname) ||
+      if (!session.token && !(!hosted && proxyMethod === 'GET' && (['/api/v1/timelines/local','/api/v1/timelines/federated'].includes(url.pathname) ||
         /^\/api\/v1\/statuses\/[a-f0-9-]+\/context$/.test(url.pathname))))
         return json(res,401,{error:'ログインしてください'});
       const headers = {'Content-Type':'application/json','Accept-Language':'ja'};
-      if (req.method !== 'GET') headers['Idempotency-Key'] = random();
-      const options = {method:req.method,headers};
-      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+      if (proxyMethod !== 'GET') headers['Idempotency-Key'] = random();
+      const options = {method:proxyMethod,headers};
+      if (proxyMethod === 'POST' || proxyMethod === 'PUT' || proxyMethod === 'PATCH' || proxyMethod === 'DELETE') {
         const data = await body(req);
-        if (['POST','PUT','PATCH'].includes(req.method) || Object.keys(data).length) options.body = JSON.stringify(data);
+        if (['POST','PUT','PATCH'].includes(proxyMethod) || Object.keys(data).length) options.body = JSON.stringify(data);
       }
       const call = () => {
         if (session.token) headers.Authorization = 'Bearer ' + session.token;
